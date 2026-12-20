@@ -18,3 +18,4 @@ briefs-*
 brouillon*
 logo*
 __pycache__/
+.lia.cache
