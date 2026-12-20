@@ -2,4 +2,6 @@
 spec/Lrat.v
 spec/Dimacs.v
 spec/TestInstances.v
+spec/Dpll.v
 spec/TestLrat.v
+spec/TestSolve.v
