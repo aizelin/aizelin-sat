@@ -1,0 +1,5 @@
+-Q spec AizelinSAT
+spec/Lrat.v
+spec/Dimacs.v
+spec/TestInstances.v
+spec/TestLrat.v
