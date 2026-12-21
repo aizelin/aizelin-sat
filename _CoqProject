@@ -8,3 +8,4 @@ spec/TestSolve.v
 spec/Analyze.v
 spec/Cdcl.v
 spec/TestCdcl.v
+spec/TestCdclRand.v

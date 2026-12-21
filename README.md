@@ -12,6 +12,14 @@ Projet 9 d'Aizelin : solveur SAT vérifié, en Rocq (bibliothèque standard seul
 
 Limites : pas de RAT ; une clause « unitaire » avec doublon de littéral est refusée (conservateur) ; un indice doit désigner une clause unitaire ou falsifiée au moment de son traitement, le dernier falsifié.
 
+## Solveurs
+- `spec/Dpll.v` : DPLL produisant le certificat ; `solve_unsat_sound` (`Unsat p -> lrat_check f p = true`) et `solve_sat_sound` (`Sat v -> sat_cnf v f`).
+- `spec/Analyze.v` : analyse de conflit à 1-UIP (résolution avec les raisons du niveau courant, indices LRAT = raisons de la plus ancienne à la plus récente puis clause conflit) ; `analyze_uip` (un seul littéral au niveau du conflit), `learn_implied` (une clause apprise acceptée par le vérificateur est une conséquence de la formule).
+- `spec/Cdcl.v` : CDCL avec apprentissage, retour arrière non chronologique et carburant explicite ; `solve_cdcl_unsat_sound` et `solve_cdcl_sat_sound`. Chaque clause apprise passe par `add_ok` avant d'entrer dans la base : la correction ne dépend pas de la qualité de l'analyse.
+- Tests (`vm_compute`) : `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v` (3-SAT aléatoire, certificats acceptés).
+
+Limites : pas de complétude prouvée (`Unknown` si le carburant est épuisé ou si l'apprentissage échoue), pas de suppression de clauses, propagation par balayage naïf.
+
 ## Instances
 `tests/*.cnf` et `tests/*.lrat` sont engendrés par `python3 tools/gen_lrat.py` (DPLL à arbre de décisions, chaînes de propagation enregistrées) avec `spec/TestInstances.v`, qui les embarque en chaînes.
 
@@ -19,7 +27,7 @@ Limites : pas de RAT ; une clause « unitaire » avec doublon de littéral est r
 Dans WSL, switch opam avec Rocq 9.2 : `bash scripts/build.sh` (un fichier à la fois, journal dans `build/log.txt`).
 
 ## Suite
-Jalon 2 : solveur DPLL puis CDCL en Rocq produisant le certificat, avec preuve que la réponse `Unsat` est acceptée et que `Sat` fournit un modèle. Jalon 3 : extraction ou bedrock2.
+Propagation à deux littéraux surveillés, heuristique de décision, suppression de clauses ; extraction ou bedrock2.
 
 ## Licence
 [Apache License 2.0](LICENSE).

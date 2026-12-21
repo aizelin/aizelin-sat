@@ -14,7 +14,9 @@ Limits: no RAT; a unit clause with a repeated literal is rejected (conservative)
 
 Instances in `tests/` come from `python3 tools/gen_lrat.py`. Build: `bash scripts/build.sh` in WSL with Rocq 9.2.
 
-Next: milestone 2 (DPLL then CDCL solver producing the certificate), milestone 3 (extraction or bedrock2).
+Solvers: `spec/Dpll.v` (DPLL, `solve_unsat_sound`, `solve_sat_sound`), `spec/Analyze.v` (1-UIP conflict analysis, `analyze_uip`, `learn_implied`), `spec/Cdcl.v` (CDCL with learning, non-chronological backjumping and explicit fuel; `solve_cdcl_unsat_sound`, `solve_cdcl_sat_sound`). Every learned clause goes through the checker's `add_ok` before entering the database, so soundness does not depend on the analysis. Completeness is not proved.
+
+Next: two-watched-literal propagation, decision heuristic, clause deletion; extraction or bedrock2.
 
 ## Licence
 [Apache License 2.0](LICENSE).
