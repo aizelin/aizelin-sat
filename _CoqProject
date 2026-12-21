@@ -6,6 +6,7 @@ spec/Dpll.v
 spec/TestLrat.v
 spec/TestSolve.v
 spec/Analyze.v
+spec/Trace.v
 spec/Cdcl.v
 spec/TestCdcl.v
 spec/TestCdclRand.v

@@ -1,0 +1,284 @@
+(** Invariants de trace du solveur CDCL et non-refus de la clause apprise.
+    La trace liste, du plus récent au plus ancien, des entrées [(l, niveau, raison)].
+    Invariants : [trail_ok] (chaque littéral est libre au moment où il est posé ; sa raison est une clause de la
+    base, unitaire sous les entrées plus anciennes), [lvl_ok] (niveaux décroissants de la tête vers la queue ;
+    une décision est seule à son niveau et son niveau est > 0), [lv_le] (borne sur les niveaux).
+    Théorème principal : [learn_never_refused] -- sur un conflit, l'analyse 1-UIP réussit et sa clause passe [add_ok]. *)
+From Stdlib Require Import ZArith List PArith FMapPositive Bool Lia.
+From AizelinSAT Require Import Lrat Dpll Analyze.
+Import ListNotations.
+Open Scope Z_scope.
+
+Arguments analyze : simpl never.
+
+(** * Définitions *)
+
+(** Clauses de la base indexée : sans littéral 0 et sans doublon. *)
+Definition cl_wf (K : indexed) : Prop :=
+  forall i c, In (i, c) K -> (forall l, In l c -> l <> 0) /\ NoDup c.
+
+Fixpoint trail_ok (K : indexed) (tr : trail) : Prop :=
+  match tr with
+  | [] => True
+  | e :: t => trail_ok K t /\ okb (assign t) (e_lit e) /\
+      (forall i, e_rsn e = Some i ->
+         exists c, In (i, c) K /\ reduce (assign t) c = Some [e_lit e])
+  end.
+
+Fixpoint lvl_ok (tr : trail) : Prop :=
+  match tr with
+  | [] => True
+  | e :: t => lvl_ok t /\ (forall e', In e' t -> (e_lvl e' <= e_lvl e)%nat) /\
+      match e_rsn e with
+      | None => (0 < e_lvl e)%nat /\ (forall e', In e' t -> (e_lvl e' < e_lvl e)%nat)
+      | Some _ => True
+      end
+  end.
+
+Definition lv_le (tr : trail) (L : nat) : Prop := forall e, In e tr -> (e_lvl e <= L)%nat.
+
+(** * Affectation portée par la trace *)
+
+Lemma assign_cons : forall e t, assign (e :: t) = e_lit e :: assign t.
+Proof. reflexivity. Qed.
+
+Lemma trail_ok_cons_ : forall K tr, trail_ok K tr -> cons_ (assign tr).
+Proof.
+  intros K tr. induction tr as [|e t IH]; intros H.
+  - intros x [].
+  - destruct H as [Ht [Hokb _]]. rewrite assign_cons. exact (okb_cons _ _ (IH Ht) Hokb).
+Qed.
+
+Lemma trail_ok_nodup : forall K tr, trail_ok K tr -> NoDup (assign tr).
+Proof.
+  intros K tr. induction tr as [|e t IH]; intros H; simpl.
+  - constructor.
+  - destruct H as [Ht [[_ [Hn _]] _]]. constructor; [exact Hn|exact (IH Ht)].
+Qed.
+
+Lemma assign_sub : forall t tr y, (forall e, In e t -> In e tr) -> In y (assign t) -> In y (assign tr).
+Proof.
+  intros t tr y Hsub Hy. unfold assign in *. apply in_map_iff in Hy as [e [<- He]].
+  apply in_map_iff. exists e. split; [reflexivity|apply Hsub, He].
+Qed.
+
+(** * Niveaux *)
+
+Lemma map_inj_nodup : forall (A B : Type) (f : A -> B) (l : list A) a b,
+  NoDup (map f l) -> In a l -> In b l -> f a = f b -> a = b.
+Proof.
+  intros A B f l. induction l as [|x l IH]; intros a b Hnd Ha Hb Hab; [destruct Ha|].
+  simpl in Hnd. inversion Hnd as [|? ? Hx Hnd']; subst.
+  destruct Ha as [Ha|Ha], Hb as [Hb|Hb].
+  - subst. reflexivity.
+  - exfalso. apply Hx. subst. rewrite Hab. apply in_map. exact Hb.
+  - exfalso. apply Hx. subst. rewrite <- Hab. apply in_map. exact Ha.
+  - exact (IH a b Hnd' Ha Hb Hab).
+Qed.
+
+(** Le niveau de [-e_lit e] est le niveau de l'entrée [e], si les littéraux de la trace sont distincts. *)
+Lemma lvl_of_in : forall tr e, NoDup (assign tr) -> In e tr -> lvl_of tr (- e_lit e) = e_lvl e.
+Proof.
+  intros tr e Hnd Hin. unfold lvl_of. rewrite Z.opp_involutive.
+  destruct (find (fun e0 => Z.eqb (e_lit e0) (e_lit e)) tr) as [e'|] eqn:Ef.
+  - apply find_some in Ef as [Hin' Hp]. apply Z.eqb_eq in Hp.
+    assert (e' = e) as ->.
+    { exact (map_inj_nodup _ _ e_lit tr e' e Hnd Hin' Hin Hp). }
+    reflexivity.
+  - exfalso. pose proof (find_none _ _ Ef e Hin) as H. cbv beta in H. rewrite Z.eqb_refl in H. discriminate.
+Qed.
+
+Lemma lvl_of_assign : forall tr t m, NoDup (assign tr) -> (forall e, In e t -> In e tr) ->
+  In (- m) (assign t) -> exists e, In e t /\ lvl_of tr m = e_lvl e.
+Proof.
+  intros tr t m Hnd Hsub H. unfold assign in H. apply in_map_iff in H as [e [He Hin]].
+  exists e. split; [exact Hin|].
+  assert (m = - e_lit e) as -> by lia.
+  exact (lvl_of_in tr e Hnd (Hsub e Hin)).
+Qed.
+
+(** * Comptage *)
+
+Lemma count_ge1 : forall tr L c, (1 <= count_lvl tr L c)%nat ->
+  exists m, In m c /\ lvl_of tr m = L.
+Proof.
+  intros tr L c H. unfold count_lvl in H.
+  destruct (filter (fun l => Nat.eqb (lvl_of tr l) L) c) as [|m r] eqn:Ef; [simpl in H; lia|].
+  exists m. assert (Hm : In m (filter (fun l => Nat.eqb (lvl_of tr l) L) c)) by (rewrite Ef; left; reflexivity).
+  apply filter_In in Hm as [Hm Hp]. apply Nat.eqb_eq in Hp. auto.
+Qed.
+
+Lemma count_ge1_intro : forall tr L c m, In m c -> lvl_of tr m = L -> (1 <= count_lvl tr L c)%nat.
+Proof.
+  intros tr L c m Hm Hl. unfold count_lvl.
+  destruct (filter (fun l => Nat.eqb (lvl_of tr l) L) c) as [|x r] eqn:Ef; [|simpl; lia].
+  exfalso. assert (Hin : In m (filter (fun l => Nat.eqb (lvl_of tr l) L) c)).
+  { apply filter_In. split; [exact Hm|]. apply Nat.eqb_eq. exact Hl. }
+  rewrite Ef in Hin. destruct Hin.
+Qed.
+
+Lemma len_le1 : forall (l : list Z) x, NoDup l -> (forall a, In a l -> a = x) -> (length l <= 1)%nat.
+Proof.
+  intros l x Hnd H. destruct l as [|a [|b r]]; simpl; [lia|lia|].
+  exfalso. inversion Hnd as [|? ? Hn _]; subst.
+  apply Hn. left. rewrite (H a (or_introl eq_refl)), (H b (or_intror (or_introl eq_refl))). reflexivity.
+Qed.
+
+Lemma count_le1 : forall tr L c x, NoDup c -> (forall m, In m c -> lvl_of tr m = L -> m = x) ->
+  (count_lvl tr L c <= 1)%nat.
+Proof.
+  intros tr L c x Hnd H. unfold count_lvl.
+  apply (len_le1 _ x); [apply NoDup_filter; exact Hnd|].
+  intros a Ha. apply filter_In in Ha as [Ha Hp]. apply Nat.eqb_eq in Hp. exact (H a Ha Hp).
+Qed.
+
+(** * Ensembles de littéraux *)
+
+Lemma mem_iff : forall x c, mem x c = true <-> In x c.
+Proof.
+  intros x c. unfold mem. rewrite existsb_exists. split.
+  - intros [y [Hy He]]. apply Z.eqb_eq in He. subst. exact Hy.
+  - intros H. exists x. split; [exact H|apply Z.eqb_refl].
+Qed.
+
+Lemma drop_in : forall x c m, In m (drop x c) <-> In m c /\ m <> x.
+Proof.
+  intros x c m. unfold drop. rewrite filter_In. split.
+  - intros [H1 H2]. split; [exact H1|]. apply negb_true_iff, Z.eqb_neq in H2. exact H2.
+  - intros [H1 H2]. split; [exact H1|]. apply negb_true_iff, Z.eqb_neq. exact H2.
+Qed.
+
+Lemma drop_nodup : forall x c, NoDup c -> NoDup (drop x c).
+Proof. intros x c H. unfold drop. apply NoDup_filter. exact H. Qed.
+
+Lemma union_in : forall a b m, In m (union a b) <-> In m a \/ In m b.
+Proof.
+  intros a b m. induction b as [|x b IH]; simpl.
+  - split; [intros H; left; exact H|intros [H|[]]; exact H].
+  - destruct (mem x (union a b)) eqn:Hm.
+    + apply mem_iff in Hm. split.
+      * intros H. destruct (proj1 IH H) as [H1|H1]; [left; exact H1|right; right; exact H1].
+      * intros [H|[<-|H]]; [apply IH; left; exact H|exact Hm|apply IH; right; exact H].
+    + simpl. split.
+      * intros [<-|H]; [right; left; reflexivity|].
+        destruct (proj1 IH H) as [H1|H1]; [left; exact H1|right; right; exact H1].
+      * intros [H|[<-|H]]; [right; apply IH; left; exact H|left; reflexivity|right; apply IH; right; exact H].
+Qed.
+
+Lemma union_nodup : forall a b, NoDup a -> NoDup (union a b).
+Proof.
+  intros a b Ha. induction b as [|x b IH]; simpl; [exact Ha|].
+  destruct (mem x (union a b)) eqn:Hm; [exact IH|].
+  constructor; [|exact IH]. intros H. apply mem_iff in H. congruence.
+Qed.
+
+(** * Lemmes sur [reduce] *)
+
+Lemma reduce_some : forall a c r, reduce a c = Some r ->
+  forall x, In x c -> In x r \/ falsified a x = true.
+Proof.
+  intros a c. induction c as [|m c IH]; intros r H x Hx; [destruct Hx|].
+  simpl in H. destruct (satisfied a m) eqn:Hs; [discriminate|].
+  destruct (reduce a c) as [r'|] eqn:Hrc; [|discriminate].
+  destruct (falsified a m) eqn:Hf; injection H as <-.
+  - destruct Hx as [Hx|Hx]; [subst; right; exact Hf|].
+    destruct (IH r' eq_refl x Hx) as [H1|H1]; [left; exact H1|right; exact H1].
+  - destruct Hx as [Hx|Hx]; [subst; left; left; reflexivity|].
+    destruct (IH r' eq_refl x Hx) as [H1|H1]; [left; right; exact H1|right; exact H1].
+Qed.
+
+Lemma reduce_in : forall a c r, reduce a c = Some r -> forall x, In x r -> In x c.
+Proof.
+  intros a c. induction c as [|m c IH]; intros r H x Hx; simpl in H.
+  - injection H as <-. destruct Hx.
+  - destruct (satisfied a m) eqn:Hs; [discriminate|].
+    destruct (reduce a c) as [r'|] eqn:Hrc; [|discriminate].
+    destruct (falsified a m) eqn:Hf; injection H as <-.
+    + right. exact (IH r' eq_refl x Hx).
+    + destruct Hx as [<-|Hx]; [left; reflexivity|right; exact (IH r' eq_refl x Hx)].
+Qed.
+
+Lemma reduce_nil_dec : forall a c, reduce a c = Some [] -> forall y, In y c -> falsified a y = true.
+Proof.
+  intros a c H y Hy. destruct (reduce_some a c [] H y Hy) as [[]|H1]. exact H1.
+Qed.
+
+Lemma reduce_unit_dec : forall a c l, reduce a c = Some [l] ->
+  In l c /\ forall x, In x c -> x = l \/ falsified a x = true.
+Proof.
+  intros a c l H. split.
+  - exact (reduce_in a c [l] H l (or_introl eq_refl)).
+  - intros x Hx. destruct (reduce_some a c [l] H x Hx) as [[<-|[]]|H1]; [left; reflexivity|right; exact H1].
+Qed.
+
+Lemma not_in_satisfied : forall a x, ~ In x a -> satisfied a x = false.
+Proof.
+  intros a x H. destruct (satisfied a x) eqn:E; [|reflexivity]. exfalso. apply H. exact (satisfied_in _ _ E).
+Qed.
+
+Lemma not_in_falsified : forall a x, ~ In (- x) a -> falsified a x = false.
+Proof.
+  intros a x H. destruct (falsified a x) eqn:E; [|reflexivity]. exfalso. apply H. exact (falsified_in _ _ E).
+Qed.
+
+Lemma reduce_nil_intro : forall a c,
+  (forall x, In x c -> x <> 0 /\ In (- x) a /\ ~ In x a) -> reduce a c = Some [].
+Proof.
+  intros a c. induction c as [|m c IH]; intros H; [reflexivity|].
+  destruct (H m (or_introl eq_refl)) as [H0 [H1 H2]].
+  simpl. rewrite (not_in_satisfied a m H2).
+  rewrite IH by (intros y Hy; apply H; right; exact Hy).
+  rewrite (falsified_true a m H0 H1). reflexivity.
+Qed.
+
+Lemma reduce_unit_intro : forall a c l, NoDup c -> (forall x, In x c -> x <> 0) -> In l c ->
+  ~ In l a -> ~ In (- l) a ->
+  (forall x, In x c -> x <> l -> In (- x) a /\ ~ In x a) -> reduce a c = Some [l].
+Proof.
+  intros a c. induction c as [|m c IH]; intros l Hnd Hnz Hin Hl Hnl Hrest; [destruct Hin|].
+  inversion Hnd as [|? ? Hm Hnd']; subst.
+  destruct (Z.eq_dec m l) as [->|Hne].
+  - simpl. rewrite (not_in_satisfied a l Hl).
+    assert (Hr : reduce a c = Some []).
+    { apply reduce_nil_intro. intros x Hx. split; [apply Hnz; right; exact Hx|].
+      assert (x <> l) by (intros ->; exact (Hm Hx)).
+      destruct (Hrest x (or_intror Hx) H) as [H1 H2]. split; assumption. }
+    rewrite Hr. rewrite (not_in_falsified a l Hnl). reflexivity.
+  - simpl. destruct (Hrest m (or_introl eq_refl) Hne) as [H1 H2].
+    rewrite (not_in_satisfied a m H2).
+    assert (Hr : reduce a c = Some [l]).
+    { apply IH; [exact Hnd'|intros y Hy; apply Hnz; right; exact Hy| | exact Hl | exact Hnl |].
+      - destruct Hin as [->|Hin]; [contradiction|exact Hin].
+      - intros x Hx Hxl. exact (Hrest x (or_intror Hx) Hxl). }
+    rewrite Hr. rewrite (falsified_true a m (Hnz m (or_introl eq_refl)) H1). reflexivity.
+Qed.
+
+(** * Chaîne de propagation *)
+
+Fixpoint chain (d : db) (a : list Z) (hs : list positive) : option (list Z) :=
+  match hs with
+  | [] => Some a
+  | h :: hs' =>
+      match M.find h d with
+      | Some c => match reduce a c with Some [l] => chain d (l :: a) hs' | _ => None end
+      | None => None
+      end
+  end.
+
+Lemma chain_app : forall hs1 hs2 d a,
+  chain d a (hs1 ++ hs2) = match chain d a hs1 with Some a1 => chain d a1 hs2 | None => None end.
+Proof.
+  induction hs1 as [|h hs1 IH]; intros hs2 d a; simpl; [reflexivity|].
+  destruct (M.find h d) as [c|]; [|reflexivity].
+  destruct (reduce a c) as [[|l [|l2 r]]|]; try reflexivity. apply IH.
+Qed.
+
+Lemma rup_chain_end : forall hs d a a1 h c,
+  chain d a hs = Some a1 -> M.find h d = Some c -> reduce a1 c = Some [] -> rup d a (hs ++ [h]) = true.
+Proof.
+  induction hs as [|h' hs IH]; intros d a a1 h c Hch Hf Hr; simpl in Hch.
+  - injection Hch as <-. simpl. rewrite Hf, Hr. reflexivity.
+  - simpl. destruct (M.find h' d) as [c'|]; [|discriminate].
+    destruct (reduce a c') as [[|l [|l2 r]]|]; try discriminate.
+    exact (IH d (l :: a) a1 h c Hch Hf Hr).
+Qed.
