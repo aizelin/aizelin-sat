@@ -282,3 +282,94 @@ Proof.
     destruct (reduce a c') as [[|l [|l2 r]]|]; try discriminate.
     exact (IH d (l :: a) a1 h c Hch Hf Hr).
 Qed.
+
+(** * Équations de [analyze] *)
+
+Lemma analyze_nil : forall d tr cl cur hs, analyze d tr cl [] cur hs = None.
+Proof. reflexivity. Qed.
+
+Lemma analyze_cons : forall d tr cl e t cur hs,
+  analyze d tr cl (e :: t) cur hs =
+  if negb (Nat.eqb (e_lvl e) cl) then None
+  else if negb (mem (- e_lit e) cur) then analyze d tr cl t cur hs
+  else if Nat.eqb (count_lvl tr cl cur) 1%nat then Some (cur, hs)
+  else
+    match e_rsn e with
+    | None => None
+    | Some r =>
+        match M.find r d with
+        | None => None
+        | Some rc => analyze d tr cl t (union (drop (- e_lit e) cur) (drop (e_lit e) rc)) (r :: hs)
+        end
+    end.
+Proof. reflexivity. Qed.
+
+(** Si [c] compte au moins deux littéraux au niveau [L], l'un d'eux diffère de [x]. *)
+Lemma count_ge2_ex : forall tr L c x, NoDup c -> (1 <= count_lvl tr L c)%nat -> count_lvl tr L c <> 1%nat ->
+  exists m, In m c /\ lvl_of tr m = L /\ m <> x.
+Proof.
+  intros tr L c x Hnd H1 H2.
+  destruct (filter (fun m => Nat.eqb (lvl_of tr m) L && negb (Z.eqb m x)) c) as [|m r] eqn:Ef.
+  - exfalso. apply H2. pose proof (count_le1 tr L c x Hnd) as Hle.
+    assert (Hc : (count_lvl tr L c <= 1)%nat).
+    { apply Hle. intros m Hm Hl. destruct (Z.eq_dec m x) as [E|E]; [exact E|exfalso].
+      assert (Hin : In m (filter (fun m => Nat.eqb (lvl_of tr m) L && negb (Z.eqb m x)) c)).
+      { apply filter_In. split; [exact Hm|]. apply andb_true_iff. split; [apply Nat.eqb_eq; exact Hl|].
+        apply negb_true_iff, Z.eqb_neq. exact E. }
+      rewrite Ef in Hin. destruct Hin. }
+    lia.
+  - assert (Hm : In m (filter (fun m => Nat.eqb (lvl_of tr m) L && negb (Z.eqb m x)) c)) by (rewrite Ef; left; reflexivity).
+    apply filter_In in Hm as [Hm Hp]. apply andb_true_iff in Hp as [Hp1 Hp2].
+    apply Nat.eqb_eq in Hp1. apply negb_true_iff, Z.eqb_neq in Hp2. exists m. auto.
+Qed.
+
+(** * Totalité de l'analyse *)
+
+Lemma analyze_total : forall K d tr L, inc K d -> NoDup (assign tr) ->
+  forall t, (forall e, In e t -> In e tr) -> trail_ok K t -> lvl_ok t -> lv_le t L ->
+  forall cur hs, NoDup cur ->
+  (forall m, In m cur -> lvl_of tr m = L -> In (- m) (assign t)) ->
+  (1 <= count_lvl tr L cur)%nat ->
+  exists c hs', analyze d tr L t cur hs = Some (c, hs').
+Proof.
+  intros K d tr L Hinc Hnd t. induction t as [|e t IH]; intros Hsub Hok Hlo Hle cur hs Hcnd S1 S2.
+  - exfalso. destruct (count_ge1 _ _ _ S2) as [m [Hm Hl]]. exact (S1 m Hm Hl).
+  - destruct (count_ge1 _ _ _ S2) as [m0 [Hm0 Hl0]].
+    pose proof (S1 m0 Hm0 Hl0) as H0.
+    destruct (lvl_of_assign tr (e :: t) m0 Hnd Hsub H0) as [e' [He' Hle']].
+    destruct Hok as [Hok' [Hokb Hrsn]]. destruct Hlo as [Hlo' [Hge Hrsn_l]].
+    assert (Hel : e_lvl e = L).
+    { assert (e_lvl e' <= e_lvl e)%nat by (destruct He' as [<-|He']; [lia|exact (Hge e' He')]).
+      assert (e_lvl e <= L)%nat by (apply Hle; left; reflexivity). lia. }
+    rewrite analyze_cons. rewrite Hel, Nat.eqb_refl. cbn [negb].
+    destruct (mem (- e_lit e) cur) eqn:Hmem.
+    + cbn [negb]. destruct (Nat.eqb (count_lvl tr L cur) 1%nat) eqn:Hc.
+      * eexists; eexists; reflexivity.
+      * apply Nat.eqb_neq in Hc.
+        destruct (e_rsn e) as [r|] eqn:Er.
+        -- destruct (Hrsn r eq_refl) as [c0 [Hc0 Hred]].
+           pose proof (Hinc r c0 Hc0) as Hf. rewrite Hf.
+           destruct (reduce_unit_dec _ _ _ Hred) as [Hpin Hall].
+           destruct (count_ge2_ex tr L cur (- e_lit e) Hcnd S2 Hc) as [m [Hm [Hlm Hne]]].
+           apply (IH (fun e0 H0 => Hsub e0 (or_intror H0)) Hok' Hlo' (fun e0 H0 => Hle e0 (or_intror H0))).
+           ++ apply union_nodup, drop_nodup, Hcnd.
+           ++ intros m1 Hm1 Hl1. apply union_in in Hm1. destruct Hm1 as [Hm1|Hm1].
+              ** apply drop_in in Hm1 as [Hm1 Hne1]. pose proof (S1 m1 Hm1 Hl1) as H1.
+                 rewrite assign_cons in H1. destruct H1 as [H1|H1]; [lia|exact H1].
+              ** apply drop_in in Hm1 as [Hm1 Hne1]. destruct (Hall m1 Hm1) as [E|Hf1]; [contradiction|].
+                 exact (falsified_in _ _ Hf1).
+           ++ apply (count_ge1_intro tr L _ m); [apply union_in; left; apply drop_in; split; [exact Hm|exact Hne]|exact Hlm].
+        -- exfalso. destruct Hrsn_l as [_ Hlt].
+           pose proof (count_le1 tr L cur (- e_lit e) Hcnd) as H1.
+           assert (Hc1 : (count_lvl tr L cur <= 1)%nat).
+           { apply H1. intros m Hm Hl. pose proof (S1 m Hm Hl) as H2. rewrite assign_cons in H2.
+             destruct H2 as [H2|H2]; [lia|exfalso].
+             destruct (lvl_of_assign tr t m Hnd (fun e0 H0 => Hsub e0 (or_intror H0)) H2) as [e2 [He2 Hl2]].
+             pose proof (Hlt e2 He2). lia. }
+           lia.
+    + cbn [negb]. apply (IH (fun e0 H0 => Hsub e0 (or_intror H0)) Hok' Hlo' (fun e0 H0 => Hle e0 (or_intror H0)) cur hs Hcnd).
+      * intros m Hm Hl. pose proof (S1 m Hm Hl) as H1. rewrite assign_cons in H1.
+        destruct H1 as [H1|H1]; [|exact H1]. exfalso.
+        assert (m = - e_lit e) as -> by lia. apply mem_iff in Hm. rewrite Hm in Hmem. discriminate.
+      * exact S2.
+Qed.
