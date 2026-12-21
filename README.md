@@ -15,10 +15,11 @@ Limites : pas de RAT ; une clause « unitaire » avec doublon de littéral est r
 ## Solveurs
 - `spec/Dpll.v` : DPLL produisant le certificat ; `solve_unsat_sound` (`Unsat p -> lrat_check f p = true`) et `solve_sat_sound` (`Sat v -> sat_cnf v f`).
 - `spec/Analyze.v` : analyse de conflit à 1-UIP (résolution avec les raisons du niveau courant, indices LRAT = raisons de la plus ancienne à la plus récente puis clause conflit) ; `analyze_uip` (un seul littéral au niveau du conflit), `learn_implied` (une clause apprise acceptée par le vérificateur est une conséquence de la formule).
-- `spec/Cdcl.v` : CDCL avec apprentissage, retour arrière non chronologique et carburant explicite ; `solve_cdcl_unsat_sound` et `solve_cdcl_sat_sound`. Chaque clause apprise passe par `add_ok` avant d'entrer dans la base : la correction ne dépend pas de la qualité de l'analyse.
+- `spec/Cdcl.v` : CDCL avec apprentissage, retour arrière non chronologique et carburant explicite ; `solve_cdcl_unsat_sound` et `solve_cdcl_sat_sound`. Chaque clause apprise passe par `add_ok` avant d'entrer dans la base : la correction ne dépend pas de la qualité de l'analyse. Le carburant épuisé (`CFuel`) est distinct d'un refus du vérificateur (`CFail`) ; `cdcl_no_fail` prouve que la boucle ne rend jamais `CFail` sous l'invariant `Inv` (`spec/Trace.v` : clauses sans zéro ni doublon, trace cohérente, niveaux ordonnés, analyse 1-UIP toujours acceptée par `add_ok`).
+- `spec/Normalize.v` : avant la boucle, suppression des doublons de littéraux (`nodup`), abandon des clauses tautologiques, pas `Add` RUP à un indice pour chaque clause modifiée ; `normalize_spec` (la base obtenue contient les clauses normalisées), `normalize_sat` et `nodup_sat` (équivalence sémantique). `solve_cdcl` rend `Unknown` si une clause contient le littéral 0 ; sinon `cdcl_start_no_fail` : le démarrage établit l'invariant initial et la boucle ne rend jamais `CFail`.
 - Tests (`vm_compute`) : `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v` (3-SAT aléatoire, certificats acceptés).
 
-Limites : pas de complétude prouvée (`Unknown` si le carburant est épuisé ou si l'apprentissage échoue), pas de suppression de clauses, propagation par balayage naïf.
+Limites : pas de complétude prouvée (`Unknown` si le carburant est épuisé ; progrès et terminaison de la boucle non prouvés), pas de suppression de clauses, propagation par balayage naïf.
 
 ## Instances
 `tests/*.cnf` et `tests/*.lrat` sont engendrés par `python3 tools/gen_lrat.py` (DPLL à arbre de décisions, chaînes de propagation enregistrées) avec `spec/TestInstances.v`, qui les embarque en chaînes.
