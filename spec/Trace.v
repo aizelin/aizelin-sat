@@ -373,3 +373,145 @@ Proof.
         assert (m = - e_lit e) as -> by lia. apply mem_iff in Hm. rewrite Hm in Hmem. discriminate.
       * exact S2.
 Qed.
+
+(** * Spécification de [analyze] *)
+
+(** Si l'analyse réussit : la clause obtenue est bien formée, et ses indices forment une chaîne de propagation
+    qui, depuis la négation de la clause, falsifie la clause de départ [cur]. *)
+Lemma analyze_spec : forall K d tr, cl_wf K -> inc K d -> cons_ (assign tr) ->
+  forall t, (forall e, In e t -> In e tr) -> trail_ok K t ->
+  forall cl cur hs c hs',
+  (forall m, In m cur -> m <> 0 /\ In (- m) (assign tr)) -> NoDup cur ->
+  analyze d tr cl t cur hs = Some (c, hs') ->
+  (forall m, In m c -> m <> 0) /\ NoDup c /\
+  (forall m, In m c -> In m cur \/ In (- m) (assign t)) /\
+  exists pre A, hs' = pre ++ hs /\ chain d (map Z.opp c) pre = Some A /\
+    (forall m, In m cur -> In (- m) A) /\
+    (forall x, In x A -> In x (map Z.opp c) \/ In x (assign t)).
+Proof.
+  intros K d tr Hwf Hinc Hcons t. induction t as [|e t IH]; intros Hsub Hok cl cur hs c hs' Hcur Hnd H.
+  - rewrite analyze_nil in H. discriminate.
+  - rewrite analyze_cons in H.
+    destruct (Nat.eqb (e_lvl e) cl); cbn [negb] in H; [|discriminate].
+    destruct Hok as [Hok' [Hokb Hrsn]].
+    assert (Hsub' : forall e0, In e0 t -> In e0 tr) by (intros e0 H0; apply Hsub; right; exact H0).
+    destruct (mem (- e_lit e) cur) eqn:Hmem; cbn [negb] in H.
+    + destruct (Nat.eqb (count_lvl tr cl cur) 1%nat) eqn:Hc.
+      * injection H as <- <-.
+        split; [intros m Hm; exact (proj1 (Hcur m Hm))|]. split; [exact Hnd|].
+        split; [intros m Hm; left; exact Hm|].
+        exists [], (map Z.opp cur). split; [reflexivity|]. split; [reflexivity|]. split.
+        -- intros m Hm. exact (in_map Z.opp cur m Hm).
+        -- intros x Hx. left. exact Hx.
+      * destruct (e_rsn e) as [r|] eqn:Er; [|discriminate].
+        destruct (M.find r d) as [rc|] eqn:Hf; [|discriminate].
+        destruct (Hrsn r eq_refl) as [c0 [Hc0 Hred]].
+        pose proof (Hinc r c0 Hc0) as Hf'. rewrite Hf in Hf'.
+        assert (E : rc = c0) by congruence. subst rc.
+        destruct (Hwf r c0 Hc0) as [Hnz0 Hnd0].
+        destruct (reduce_unit_dec _ _ _ Hred) as [Hpin Hall].
+        destruct Hokb as [Hp0 [Hpn Hpnn]].
+        assert (HpT : In (e_lit e) (assign tr)) by exact (assign_sub (e :: t) tr _ Hsub (or_introl eq_refl)).
+        assert (Hcur' : forall m, In m (union (drop (- e_lit e) cur) (drop (e_lit e) c0)) ->
+                          m <> 0 /\ In (- m) (assign tr)).
+        { intros m Hm. apply union_in in Hm. destruct Hm as [Hm|Hm].
+          - apply drop_in in Hm as [Hm _]. exact (Hcur m Hm).
+          - apply drop_in in Hm as [Hm Hne]. split; [exact (Hnz0 m Hm)|].
+            destruct (Hall m Hm) as [E|Hf1]; [contradiction|].
+            exact (assign_sub t tr _ Hsub' (falsified_in _ _ Hf1)). }
+        destruct (IH Hsub' Hok' cl _ (r :: hs) c hs' Hcur'
+                    (union_nodup _ _ (drop_nodup _ _ Hnd)) H)
+          as [H1 [H2 [H3 [pre' [A' [H4 [H5 [H6 H7]]]]]]]].
+        assert (Hred' : reduce A' c0 = Some [e_lit e]).
+        { apply reduce_unit_intro; [exact Hnd0|exact Hnz0|exact Hpin| | |].
+          - intro HA. destruct (H7 _ HA) as [HA1|HA1]; [|exact (Hpn HA1)].
+            apply in_map_iff in HA1 as [y [Hy Hyc]].
+            assert (y = - e_lit e) as -> by lia.
+            destruct (H3 _ Hyc) as [Hy1|Hy1].
+            + apply union_in in Hy1 as [Hy1|Hy1]; apply drop_in in Hy1 as [Hy1 Hne]; [contradiction|].
+              destruct (Hall _ Hy1) as [E|Hf1]; [lia|].
+              apply falsified_in in Hf1. rewrite Z.opp_involutive in Hf1. exact (Hpn Hf1).
+            + rewrite Z.opp_involutive in Hy1. exact (Hpn Hy1).
+          - intro HA. destruct (H7 _ HA) as [HA1|HA1]; [|exact (Hpnn HA1)].
+            apply in_map_iff in HA1 as [y [Hy Hyc]].
+            assert (y = e_lit e) as -> by lia.
+            destruct (H3 _ Hyc) as [Hy1|Hy1].
+            + apply union_in in Hy1 as [Hy1|Hy1]; apply drop_in in Hy1 as [Hy1 Hne]; [|contradiction].
+              pose proof (proj2 (Hcur _ Hy1)) as H5'. exact (Hcons _ HpT H5').
+            + exact (Hpnn Hy1).
+          - intros x Hx Hxp.
+            assert (Hxc : In x (union (drop (- e_lit e) cur) (drop (e_lit e) c0))).
+            { apply union_in. right. apply drop_in. split; assumption. }
+            split; [exact (H6 x Hxc)|].
+            assert (Hxt : In (- x) (assign t)).
+            { destruct (Hall x Hx) as [E|Hf1]; [contradiction|exact (falsified_in _ _ Hf1)]. }
+            assert (Hxtr : In (- x) (assign tr)) by exact (assign_sub t tr _ Hsub' Hxt).
+            assert (Hcx : ~ In x (assign tr)) by (intro Hh; exact (Hcons x Hh Hxtr)).
+            intro HA. destruct (H7 _ HA) as [HA1|HA1].
+            + apply in_map_iff in HA1 as [y [Hy Hyc]].
+              destruct (H3 _ Hyc) as [Hy1|Hy1].
+              * pose proof (proj2 (Hcur' _ Hy1)) as Hh. rewrite <- Hy in Hcx. exact (Hcx Hh).
+              * apply Hcx. rewrite <- Hy. exact (assign_sub t tr _ Hsub' Hy1).
+            + exact (Hcx (assign_sub t tr _ Hsub' HA1)). }
+        split; [exact H1|]. split; [exact H2|]. split.
+        -- intros m Hm. destruct (H3 m Hm) as [Hm1|Hm1].
+           ++ apply union_in in Hm1 as [Hm1|Hm1].
+              ** apply drop_in in Hm1 as [Hm1 _]. left. exact Hm1.
+              ** apply drop_in in Hm1 as [Hm1 Hne]. right. rewrite assign_cons. right.
+                 destruct (Hall m Hm1) as [E|Hf1]; [contradiction|exact (falsified_in _ _ Hf1)].
+           ++ right. rewrite assign_cons. right. exact Hm1.
+        -- exists (pre' ++ [r]), (e_lit e :: A'). split.
+           ++ rewrite H4, <- app_assoc. reflexivity.
+           ++ split.
+              ** rewrite chain_app, H5. simpl. rewrite Hf, Hred'. reflexivity.
+              ** split.
+                 { intros m Hm. destruct (Z.eq_dec m (- e_lit e)) as [E|Hne].
+                   - left. lia.
+                   - right. apply H6. apply union_in. left. apply drop_in. split; assumption. }
+                 { intros x Hx. destruct Hx as [<-|Hx].
+                   - right. rewrite assign_cons. left. reflexivity.
+                   - destruct (H7 x Hx) as [H8|H8]; [left; exact H8|right; rewrite assign_cons; right; exact H8]. }
+    + cbn [negb] in H.
+      destruct (IH Hsub' Hok' cl cur hs c hs' Hcur Hnd H) as [H1 [H2 [H3 [pre [A [H4 [H5 [H6 H7]]]]]]]].
+      split; [exact H1|]. split; [exact H2|]. split.
+      * intros m Hm. destruct (H3 m Hm) as [Hm1|Hm1]; [left; exact Hm1|right; rewrite assign_cons; right; exact Hm1].
+      * exists pre, A. split; [exact H4|]. split; [exact H5|]. split; [exact H6|].
+        intros x Hx. destruct (H7 x Hx) as [H8|H8]; [left; exact H8|right; rewrite assign_cons; right; exact H8].
+Qed.
+
+(** * Non-refus de la clause apprise *)
+
+Theorem learn_never_refused : forall K d nid tr L ci cc,
+  cl_wf K -> inc K d -> fresh d nid -> trail_ok K tr -> lvl_ok tr -> lv_le tr L ->
+  In (ci, cc) K -> reduce (assign tr) cc = Some [] -> (1 <= count_lvl tr L cc)%nat ->
+  exists c hs, learn d tr L ci = Some (c, hs) /\ add_ok d nid c hs = true /\
+    (forall l, In l c -> l <> 0) /\ NoDup c.
+Proof.
+  intros K d nid tr L ci cc Hwf Hinc Hfr Hok Hlo Hle Hin Hred Hcnt.
+  pose proof (Hinc ci cc Hin) as Hf.
+  destruct (Hwf ci cc Hin) as [Hnz0 Hnd0].
+  pose proof (trail_ok_cons_ K tr Hok) as Hcons.
+  pose proof (trail_ok_nodup K tr Hok) as Hndt.
+  pose proof (reduce_nil_dec _ _ Hred) as Hfal.
+  assert (Hcur : forall m, In m cc -> m <> 0 /\ In (- m) (assign tr)).
+  { intros m Hm. split; [exact (Hnz0 m Hm)|exact (falsified_in _ _ (Hfal m Hm))]. }
+  destruct (analyze_total K d tr L Hinc Hndt tr (fun e H => H) Hok Hlo Hle cc [] Hnd0
+              (fun m Hm _ => proj2 (Hcur m Hm)) Hcnt) as [c [hs' Ha]].
+  destruct (analyze_spec K d tr Hwf Hinc Hcons tr (fun e H => H) Hok L cc [] c hs' Hcur Hnd0 Ha)
+    as [H1 [H2 [H3 [pre [A [H4 [H5 [H6 H7]]]]]]]].
+  exists c, (hs' ++ [ci]). split; [|split; [|split; assumption]].
+  - unfold learn. rewrite Hf, Ha. reflexivity.
+  - apply add_ok_intro; [exact (Hnz_of c H1)|exact (fresh_none d nid Hfr)|].
+    rewrite H4, app_nil_r.
+    refine (rup_chain_end pre d _ A ci cc H5 Hf _).
+    apply reduce_nil_intro. intros x Hx. split; [exact (Hnz0 x Hx)|]. split; [exact (H6 x Hx)|].
+    assert (Hcx : ~ In x (assign tr)) by (intro Hh; exact (Hcons x Hh (proj2 (Hcur x Hx)))).
+    intro HA. destruct (H7 _ HA) as [HA1|HA1].
+    + apply in_map_iff in HA1 as [y [Hy Hyc]].
+      destruct (H3 _ Hyc) as [Hy1|Hy1].
+      * pose proof (proj2 (Hcur _ Hy1)) as Hh. rewrite <- Hy in Hcx. exact (Hcx Hh).
+      * apply Hcx. rewrite <- Hy. exact Hy1.
+    + exact (Hcx HA1).
+Qed.
+
+Print Assumptions learn_never_refused.
