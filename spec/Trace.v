@@ -515,3 +515,204 @@ Proof.
 Qed.
 
 Print Assumptions learn_never_refused.
+
+(** * Boucle : niveau de conflit, retour arrière, niveau 0 *)
+
+Lemma fm_ge_acc : forall l acc, (acc <= fold_left Nat.max l acc)%nat.
+Proof.
+  induction l as [|x l IH]; intros acc; simpl; [lia|].
+  specialize (IH (Nat.max acc x)). lia.
+Qed.
+
+Lemma fm_ge_in : forall l acc x, In x l -> (x <= fold_left Nat.max l acc)%nat.
+Proof.
+  induction l as [|y l IH]; intros acc x Hx; [destruct Hx|]. simpl.
+  destruct Hx as [<-|Hx].
+  - pose proof (fm_ge_acc l (Nat.max acc y)). lia.
+  - exact (IH _ _ Hx).
+Qed.
+
+Lemma fm_cases : forall l acc,
+  fold_left Nat.max l acc = acc \/ exists x, In x l /\ fold_left Nat.max l acc = x.
+Proof.
+  induction l as [|y l IH]; intros acc; simpl; [left; reflexivity|].
+  destruct (IH (Nat.max acc y)) as [H|[x [Hx H]]].
+  - rewrite H. destruct (Nat.max_spec acc y) as [[_ E]|[_ E]]; rewrite E.
+    + right. exists y. split; [left; reflexivity|reflexivity].
+    + left. reflexivity.
+  - right. exists x. split; [right; exact Hx|exact H].
+Qed.
+
+Lemma clause_lvl_ge : forall tr c m, In m c -> (lvl_of tr m <= clause_lvl tr c)%nat.
+Proof. intros tr c m Hm. unfold clause_lvl. apply fm_ge_in. apply in_map. exact Hm. Qed.
+
+Lemma clause_lvl_ex : forall tr c, (0 < clause_lvl tr c)%nat ->
+  exists m, In m c /\ lvl_of tr m = clause_lvl tr c.
+Proof.
+  intros tr c H. unfold clause_lvl in *.
+  destruct (fm_cases (map (lvl_of tr) c) 0%nat) as [E|[x [Hx E]]].
+  - rewrite E in H. lia.
+  - apply in_map_iff in Hx as [m [Hm Hin]]. exists m. split; [exact Hin|]. rewrite E. exact Hm.
+Qed.
+
+Lemma backjump_trail_ok : forall K tr bj, trail_ok K tr -> trail_ok K (backjump tr bj).
+Proof.
+  intros K tr bj. induction tr as [|e t IH]; intros H; [exact H|].
+  cbn [backjump]. destruct (Nat.ltb bj (e_lvl e)); [exact (IH (proj1 H))|exact H].
+Qed.
+
+Lemma backjump_lvl_ok : forall tr bj, lvl_ok tr -> lvl_ok (backjump tr bj).
+Proof.
+  intros tr bj. induction tr as [|e t IH]; intros H; [exact H|].
+  cbn [backjump]. destruct (Nat.ltb bj (e_lvl e)); [exact (IH (proj1 H))|exact H].
+Qed.
+
+Lemma backjump_sub : forall tr bj e, In e (backjump tr bj) -> In e tr.
+Proof.
+  induction tr as [|e0 t IH]; intros bj e H; [exact H|].
+  cbn [backjump] in H. destruct (Nat.ltb bj (e_lvl e0)); [right; exact (IH _ _ H)|exact H].
+Qed.
+
+Lemma backjump_le : forall tr bj, lvl_ok tr -> lv_le (backjump tr bj) bj.
+Proof.
+  induction tr as [|e t IH]; intros bj Hok; [intros e' []|].
+  destruct Hok as [Hok' [Hge _]]. cbn [backjump].
+  destruct (Nat.ltb bj (e_lvl e)) eqn:Hlt.
+  - exact (IH bj Hok').
+  - apply Nat.ltb_ge in Hlt. intros e' [<-|He']; [exact Hlt|]. pose proof (Hge e' He'). lia.
+Qed.
+
+Lemma backjump_keep : forall tr bj e, lvl_ok tr -> In e tr -> (e_lvl e <= bj)%nat -> In e (backjump tr bj).
+Proof.
+  induction tr as [|e0 t IH]; intros bj e Hok Hin Hle; [destruct Hin|].
+  destruct Hok as [Hok' [Hge _]]. cbn [backjump].
+  destruct (Nat.ltb bj (e_lvl e0)) eqn:Hlt.
+  - apply Nat.ltb_lt in Hlt. destruct Hin as [<-|Hin]; [lia|]. exact (IH bj e Hok' Hin Hle).
+  - exact Hin.
+Qed.
+
+Lemma lvl_ok_rsn : forall tr e, lvl_ok tr -> In e tr -> e_rsn e = None -> (0 < e_lvl e)%nat.
+Proof.
+  induction tr as [|e0 t IH]; intros e Hok Hin Hr; [destruct Hin|].
+  destruct Hok as [Hok' [Hge Hrsn]]. destruct Hin as [<-|Hin].
+  - rewrite Hr in Hrsn. exact (proj1 Hrsn).
+  - exact (IH e Hok' Hin Hr).
+Qed.
+
+Lemma trail_ok_mono : forall K K' tr, (forall x, In x K -> In x K') -> trail_ok K tr -> trail_ok K' tr.
+Proof.
+  intros K K' tr Hs. induction tr as [|e t IH]; intros H; [exact I|].
+  destruct H as [Ht [Hokb Hr]]. split; [exact (IH Ht)|]. split; [exact Hokb|].
+  intros i Hi. destruct (Hr i Hi) as [c [Hc Hred]]. exists c. split; [exact (Hs _ Hc)|exact Hred].
+Qed.
+
+Lemma lvl_same : forall tr t m, NoDup (assign tr) -> NoDup (assign t) -> (forall e, In e t -> In e tr) ->
+  In (- m) (assign t) -> lvl_of t m = lvl_of tr m.
+Proof.
+  intros tr t m Hnd Hndt Hsub H. unfold assign in H. apply in_map_iff in H as [e [He Hin]].
+  assert (m = - e_lit e) as -> by lia.
+  rewrite (lvl_of_in t e Hndt Hin), (lvl_of_in tr e Hnd (Hsub e Hin)). reflexivity.
+Qed.
+
+(** Un conflit à niveau [L] = [clause_lvl] : après retour au niveau [L], la clause reste fausse et, si
+    [L > 0], elle compte au moins un littéral au niveau [L]. *)
+Lemma conflict_prep : forall K tr cc, trail_ok K tr -> lvl_ok tr ->
+  reduce (assign tr) cc = Some [] -> (forall m, In m cc -> m <> 0) ->
+  forall L, L = clause_lvl tr cc ->
+  reduce (assign (backjump tr L)) cc = Some [] /\
+  ((0 < L)%nat -> (1 <= count_lvl (backjump tr L) L cc)%nat).
+Proof.
+  intros K tr cc Hok Hlo Hred Hnz L HL.
+  pose proof (trail_ok_nodup K tr Hok) as Hnd.
+  pose proof (trail_ok_cons_ K tr Hok) as Hcons.
+  pose proof (backjump_trail_ok K tr L Hok) as Hok1.
+  pose proof (trail_ok_nodup K _ Hok1) as Hnd1.
+  pose proof (reduce_nil_dec _ _ Hred) as Hfal.
+  assert (Hsub : forall e, In e (backjump tr L) -> In e tr) by (intros e H; exact (backjump_sub tr L e H)).
+  assert (Hin1 : forall m, In m cc -> In (- m) (assign (backjump tr L))).
+  { intros m Hm. pose proof (falsified_in _ _ (Hfal m Hm)) as H0.
+    unfold assign in H0. apply in_map_iff in H0 as [e [He Hin]].
+    unfold assign. apply in_map_iff. exists e. split; [exact He|].
+    apply backjump_keep; [exact Hlo|exact Hin|].
+    assert (Em : m = - e_lit e) by lia.
+    pose proof (lvl_of_in tr e Hnd Hin) as Hl. rewrite <- Em in Hl.
+    pose proof (clause_lvl_ge tr cc m Hm) as Hg. rewrite <- HL in Hg. lia. }
+  split.
+  - apply reduce_nil_intro. intros x Hx. split; [exact (Hnz x Hx)|]. split; [exact (Hin1 x Hx)|].
+    intro H. exact (Hcons x (assign_sub _ _ _ Hsub H) (falsified_in _ _ (Hfal x Hx))).
+  - intros HL0.
+    assert (H0 : (0 < clause_lvl tr cc)%nat) by (rewrite <- HL; exact HL0).
+    destruct (clause_lvl_ex tr cc H0) as [m [Hm Hl]]. rewrite <- HL in Hl.
+    apply (count_ge1_intro (backjump tr L) L cc m Hm).
+    rewrite (lvl_same tr (backjump tr L) m Hnd Hnd1 Hsub (Hin1 m Hm)). exact Hl.
+Qed.
+
+(** Chaîne de propagation de toutes les raisons d'une trace de niveau 0. *)
+Lemma l0_acc : forall tr acc, fold_left l0step tr acc = fold_left l0step tr [] ++ acc.
+Proof.
+  induction tr as [|e t IH]; intros acc; [reflexivity|].
+  cbn [fold_left]. rewrite (IH (l0step acc e)), (IH (l0step [] e)).
+  unfold l0step. destruct (e_rsn e); [rewrite <- app_assoc; reflexivity|rewrite app_nil_r; reflexivity].
+Qed.
+
+Lemma l0_cons : forall e t,
+  level0_hints (e :: t) = level0_hints t ++ match e_rsn e with Some r => [r] | None => [] end.
+Proof.
+  intros e t. unfold level0_hints. cbn [fold_left]. rewrite (l0_acc t (l0step [] e)).
+  reflexivity.
+Qed.
+
+Lemma chain_level0 : forall K d tr, inc K d -> trail_ok K tr -> (forall e, In e tr -> e_rsn e <> None) ->
+  chain d [] (level0_hints tr) = Some (assign tr).
+Proof.
+  intros K d. induction tr as [|e t IH]; intros Hinc Hok Hr; [reflexivity|].
+  rewrite l0_cons. destruct Hok as [Hok' [Hokb Hrsn]].
+  destruct (e_rsn e) as [r|] eqn:Er.
+  - rewrite chain_app, (IH Hinc Hok' (fun e0 H => Hr e0 (or_intror H))).
+    destruct (Hrsn r eq_refl) as [c [Hc Hred]]. cbn [chain]. rewrite (Hinc r c Hc), Hred. reflexivity.
+  - exfalso. exact (Hr e (or_introl eq_refl) Er).
+Qed.
+
+(** * Invariant de la boucle *)
+
+Definition Inv (K : indexed) (d : db) (nid : positive) (tr : trail) (lv : nat) : Prop :=
+  cl_wf K /\ inc K d /\ fresh d nid /\ trail_ok K tr /\ lvl_ok tr /\ lv_le tr lv.
+
+Lemma inv_unit : forall K d nid tr lv i l c, Inv K d nid tr lv -> In (i, c) K ->
+  reduce (assign tr) c = Some [l] -> okb (assign tr) l -> Inv K d nid ((l, lv, Some i) :: tr) lv.
+Proof.
+  intros K d nid tr lv i l c [Hwf [Hinc [Hfr [Hok [Hlo Hle]]]]] Hin Hred Hokb.
+  refine (conj Hwf (conj Hinc (conj Hfr (conj _ (conj _ _))))).
+  - refine (conj Hok (conj Hokb _)). intros i0 H. simpl in H. injection H as <-.
+    exists c. split; [exact Hin|exact Hred].
+  - refine (conj Hlo (conj _ I)). intros e' He'. exact (Hle e' He').
+  - intros e [<-|He]; [apply Nat.le_refl|exact (Hle e He)].
+Qed.
+
+Lemma inv_branch : forall K d nid tr lv l, Inv K d nid tr lv -> okb (assign tr) l ->
+  Inv K d nid ((l, S lv, None) :: tr) (S lv).
+Proof.
+  intros K d nid tr lv l [Hwf [Hinc [Hfr [Hok [Hlo Hle]]]]] Hokb.
+  refine (conj Hwf (conj Hinc (conj Hfr (conj _ (conj _ _))))).
+  - refine (conj Hok (conj Hokb _)). intros i0 H. simpl in H. discriminate.
+  - refine (conj Hlo (conj _ (conj (Nat.lt_0_succ lv) _))).
+    + intros e' He'. exact (le_S _ _ (Hle e' He')).
+    + intros e' He'. exact (proj2 (Nat.lt_succ_r _ _) (Hle e' He')).
+  - intros e [<-|He]; [apply Nat.le_refl|]. exact (le_S _ _ (Hle e He)).
+Qed.
+
+Lemma inv_learn : forall K d nid tr1 c bj, cl_wf K -> inc K d -> fresh d nid -> trail_ok K tr1 -> lvl_ok tr1 ->
+  (forall l, In l c -> l <> 0) -> NoDup c ->
+  Inv ((nid, c) :: K) (M.add nid c d) (Pos.succ nid) (backjump tr1 bj) bj.
+Proof.
+  intros K d nid tr1 c bj Hwf Hinc Hfr Hok Hlo Hnz Hnd.
+  refine (conj _ (conj _ (conj _ (conj _ (conj _ _))))).
+  - intros i0 c0 [H|H]; [injection H as <- <-; split; assumption|exact (Hwf i0 c0 H)].
+  - intros i0 c0 [H|H].
+    + injection H as <- <-. apply M.gss.
+    + exact (inc_mono K d _ Hinc (mono_add d nid c Hfr) i0 c0 H).
+  - apply fresh_add; [exact (fresh_weak d nid _ Hfr (Pos.lt_le_incl _ _ (Pos.lt_succ_diag_r nid)))|apply Pos.lt_succ_diag_r].
+  - exact (trail_ok_mono K ((nid, c) :: K) _ (fun x Hx => or_intror Hx) (backjump_trail_ok K tr1 bj Hok)).
+  - exact (backjump_lvl_ok tr1 bj Hlo).
+  - exact (backjump_le tr1 bj Hlo).
+Qed.

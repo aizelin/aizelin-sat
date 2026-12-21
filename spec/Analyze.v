@@ -73,8 +73,15 @@ Fixpoint backjump (tr : trail) (bj : nat) : trail :=
   end.
 
 (** Indices pour un conflit au niveau 0 : toutes les raisons de la trace, de la plus ancienne à la plus récente. *)
-Definition level0_hints (tr : trail) : list positive :=
-  fold_left (fun acc e => match e_rsn e with Some r => r :: acc | None => acc end) tr [].
+Definition l0step (acc : list positive) (e : entry) : list positive :=
+  match e_rsn e with Some r => r :: acc | None => acc end.
+
+Definition level0_hints (tr : trail) : list positive := fold_left l0step tr [].
+
+(** Niveau d'une clause entièrement fausse sous [tr] : plus grand niveau de ses littéraux (0 si vide). *)
+Definition clause_lvl (tr : trail) (c : clause) : nat := fold_left Nat.max (map (lvl_of tr) c) 0%nat.
+
+Arguments clause_lvl : simpl never.
 
 (** Résultat d'apprentissage : clause apprise et indices LRAT (la clause conflit [ci] en dernier). *)
 Definition learn (d : db) (tr : trail) (cl : nat) (ci : positive) : option (clause * list positive) :=
