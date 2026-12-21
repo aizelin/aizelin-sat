@@ -6,7 +6,7 @@
     - [solve_cdcl_sat_sound]   : [Sat v] implique [sat_cnf v f].
     Hors périmètre : complétude (progrès, terminaison avec un carburant donné), suppression de clauses. *)
 From Stdlib Require Import ZArith List PArith FMapPositive Bool Lia.
-From AizelinSAT Require Import Lrat Dpll Analyze Trace.
+From AizelinSAT Require Import Lrat Dpll Analyze Trace Normalize.
 Import ListNotations.
 Open Scope Z_scope.
 
@@ -54,13 +54,27 @@ Fixpoint cdcl (fuel : nat) (cl : indexed) (d : db) (nid : positive) (acc : list 
 
 Definition check_model (f : cnf) (a : list Z) : bool := forallb (existsb (eval_lit (val_of a))) f.
 
-Definition solve_cdcl (f : cnf) (fuel : nat) : result :=
-  match cdcl fuel (index f 1) (load f 1%positive (M.empty clause)) (after f 1%positive) [] [] 0%nat with
-  | CUnsat p => Unsat p
-  | CSat a => if check_model f a then Sat (val_of a) else Unknown
-  | CFuel => Unknown
-  | CFail => Unknown
+(** Démarrage : clauses normalisées (voir [Normalize]), pas d'ajout correspondants comme début de preuve,
+    puis la boucle. [CFail] si l'exécution des pas est refusée (prouvé impossible sous [forallb nonzero_clause f]). *)
+Definition cdcl_start (f : cnf) (fuel : nat) : cres :=
+  match normalize (index f 1%positive) (after f 1%positive) with
+  | (K0, steps, nid1) =>
+      match exec (load f 1%positive (M.empty clause)) steps with
+      | Some d1 => cdcl fuel K0 d1 nid1 steps [] 0%nat
+      | None => CFail
+      end
   end.
+
+(** Une clause contenant le littéral 0 est refusée ([Unknown]). *)
+Definition solve_cdcl (f : cnf) (fuel : nat) : result :=
+  if forallb nonzero_clause f then
+    match cdcl_start f fuel with
+    | CUnsat p => Unsat p
+    | CSat a => if check_model f a then Sat (val_of a) else Unknown
+    | CFuel => Unknown
+    | CFail => Unknown
+    end
+  else Unknown.
 
 (** * Correction *)
 
@@ -82,13 +96,20 @@ Proof.
   - exact (IH _ _ _ _ _ _ d0 p He H).
 Qed.
 
+Lemma cdcl_start_unsat_sound : forall f fuel p, cdcl_start f fuel = CUnsat p -> lrat_check f p = true.
+Proof.
+  intros f fuel p H. unfold cdcl_start in H.
+  destruct (normalize (index f 1%positive) (after f 1%positive)) as [[K0 st] n] eqn:En.
+  destruct (exec (load f 1%positive (M.empty clause)) st) as [d1|] eqn:Ee; [|discriminate].
+  exact (cdcl_unsat_sound fuel K0 d1 n st [] 0%nat _ p Ee H).
+Qed.
+
 Theorem solve_cdcl_unsat_sound : forall f fuel p, solve_cdcl f fuel = Unsat p -> lrat_check f p = true.
 Proof.
   intros f fuel p H. unfold solve_cdcl in H.
-  destruct (cdcl fuel (index f 1) (load f 1%positive (M.empty clause)) (after f 1%positive) [] [] 0%nat)
-    as [q|a| |] eqn:E; try discriminate.
-  - injection H as <-.
-    exact (cdcl_unsat_sound fuel _ _ _ [] _ _ _ q eq_refl E).
+  destruct (forallb nonzero_clause f); [|discriminate].
+  destruct (cdcl_start f fuel) as [q|a| |] eqn:E; try discriminate.
+  - injection H as <-. exact (cdcl_start_unsat_sound f fuel q E).
   - destruct (check_model f a); discriminate.
 Qed.
 
@@ -101,8 +122,8 @@ Qed.
 Theorem solve_cdcl_sat_sound : forall f fuel v, solve_cdcl f fuel = Sat v -> sat_cnf v f.
 Proof.
   intros f fuel v H. unfold solve_cdcl in H.
-  destruct (cdcl fuel (index f 1) (load f 1%positive (M.empty clause)) (after f 1%positive) [] [] 0%nat)
-    as [q|a| |]; try discriminate.
+  destruct (forallb nonzero_clause f); [|discriminate].
+  destruct (cdcl_start f fuel) as [q|a| |]; try discriminate.
   destruct (check_model f a) eqn:Hm; [|discriminate].
   injection H as <-. exact (check_model_sound f a Hm).
 Qed.
@@ -143,6 +164,22 @@ Proof.
   - discriminate.
 Qed.
 
+(** Sous [forallb nonzero_clause f], le démarrage normalisé établit l'invariant initial : la boucle lancée par
+    [solve_cdcl] ne rend jamais [CFail]. *)
+Theorem cdcl_start_no_fail : forall f fuel, forallb nonzero_clause f = true -> cdcl_start f fuel <> CFail.
+Proof.
+  intros f fuel Hnz. unfold cdcl_start.
+  destruct (normalize (index f 1%positive) (after f 1%positive)) as [[K0 st] n] eqn:En.
+  assert (Hfr0 : fresh (M.empty clause) 1%positive) by (intros i c H; rewrite PositiveMap.gempty in H; discriminate).
+  destruct (normalize_spec (index f 1%positive) (after f 1%positive) (load f 1%positive (M.empty clause))
+              (wf_fi_index f 1%positive Hnz) (fun i c H => index_inc f 1%positive _ i c H)
+              (load_fresh f 1%positive _ Hfr0) K0 st n En)
+    as [d1 [He [_ [Hi [Hf [Hw _]]]]]].
+  rewrite He.
+  exact (cdcl_no_fail fuel K0 d1 n st [] 0%nat (conj Hw (conj Hi (conj Hf (conj I (conj I (fun e H => False_ind _ H))))))).
+Qed.
+
+Print Assumptions cdcl_start_no_fail.
 Print Assumptions cdcl_no_fail.
 Print Assumptions solve_cdcl_unsat_sound.
 Print Assumptions solve_cdcl_sat_sound.
