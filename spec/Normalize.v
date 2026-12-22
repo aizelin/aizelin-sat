@@ -1,6 +1,7 @@
-(** Normalisation des clauses de la formule avant le CDCL : suppression des doublons de littéraux,
-    abandon des clauses tautologiques. La clause sans doublon est ajoutée à la preuve par un pas RUP
-    d'un seul indice (la clause d'origine), de sorte que le vérificateur la connaît.
+(** Normalisation des clauses de la formule avant le CDCL : suppression des doublons de littéraux.
+    Une clause sans doublon est conservée telle quelle, tautologie comprise ([[1;-1]]). Une clause modifiée est
+    écartée si elle est tautologique ([[1;1;-1]]) ; sinon elle est ajoutée à la preuve par un pas RUP d'un seul
+    indice (la clause d'origine), de sorte que le vérificateur la connaît.
     Ce module établit les hypothèses initiales de l'invariant [Inv] de la boucle :
     la base [d1] obtenue en exécutant les pas contient les clauses normalisées, l'identifiant libre est neuf,
     et les clauses sont sans littéral nul ni doublon. *)
