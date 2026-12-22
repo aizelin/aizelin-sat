@@ -4,7 +4,7 @@
     preuve) que si le vérificateur [add_ok] l'accepte ; un modèle n'est rendu que s'il satisfait la formule.
     - [solve_cdcl_unsat_sound] : [Unsat p] implique [lrat_check f p = true] ;
     - [solve_cdcl_sat_sound]   : [Sat v] implique [sat_cnf v f].
-    Hors périmètre : complétude (progrès, terminaison avec un carburant donné), suppression de clauses. *)
+    La terminaison (carburant >= cdcl_bound) est prouvée dans Termination.v.  Hors périmètre : suppression de clauses. *)
 From Stdlib Require Import ZArith List PArith FMapPositive Bool Lia.
 From AizelinSAT Require Import Lrat Dpll Analyze Trace Normalize.
 Import ListNotations.
