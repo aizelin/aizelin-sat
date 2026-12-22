@@ -9,5 +9,6 @@ spec/Analyze.v
 spec/Trace.v
 spec/Normalize.v
 spec/Cdcl.v
+spec/Termination.v
 spec/TestCdcl.v
 spec/TestCdclRand.v

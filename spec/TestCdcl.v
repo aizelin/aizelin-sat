@@ -1,6 +1,6 @@
 (** Tests par [vm_compute] du solveur CDCL : certificats acceptés, modèles vérifiés, apprentissage effectif. *)
 From Stdlib Require Import ZArith List String.
-From AizelinSAT Require Import Lrat Dimacs Dpll Cdcl TestInstances.
+From AizelinSAT Require Import Lrat Dimacs Dpll Cdcl Termination TestInstances.
 Import ListNotations.
 Open Scope Z_scope.
 Open Scope list_scope.
@@ -71,3 +71,27 @@ Proof. vm_compute. reflexivity. Qed.
 
 Print Assumptions solve_cdcl_unsat_sound.
 Print Assumptions solve_cdcl_sat_sound.
+
+(** Avec le carburant [cdcl_bound] (voir [Termination]), la réponse est [Sat] ou [Unsat], et elle est correcte.
+    Les bornes sont 2^(N+2) : 32 ([sat1]), 128 ([sat2]), 256 ([php32]), 16384 ([php43], [rand12]). *)
+Definition bound_ok (s : string) : bool :=
+  match parse_dimacs s with
+  | Some f =>
+      match solve_cdcl f (cdcl_bound f) with
+      | Unsat p => lrat_check f p
+      | Sat v => forallb (existsb (eval_lit v)) f
+      | Unknown => false
+      end
+  | None => false
+  end.
+
+Example sat1_bound : bound_ok sat1 = true.
+Proof. vm_compute. reflexivity. Qed.
+Example sat2_bound : bound_ok sat2 = true.
+Proof. vm_compute. reflexivity. Qed.
+Example php32_bound : bound_ok php32_cnf = true.
+Proof. vm_compute. reflexivity. Qed.
+Example php43_bound : bound_ok php43_cnf = true.
+Proof. vm_compute. reflexivity. Qed.
+Example rand12_bound : bound_ok rand12_cnf = true.
+Proof. vm_compute. reflexivity. Qed.
