@@ -61,6 +61,7 @@ let run cnf_path proof_path kind stats =
       exit 0
 
 let () =
+  Conv.grow_stack ();
   let file = ref None and proof = ref None and kind = ref Fast and stats = ref false in
   let rec args = function
     | [] -> ()

@@ -1,5 +1,6 @@
 (** Entrées texte : DIMACS (CNF) et LRAT (fragment RUP, ajouts et suppressions) vers [cnf] et [list step],
-    puis vérification de bout en bout sur des chaînes. Les lignes commençant par [c] ou [p] sont ignorées. *)
+    puis vérification de bout en bout sur des chaînes. Les lignes commençant par [c] ou [p] sont ignorées,
+    ainsi que la fin « % » / « 0 » des CNF SATLIB. *)
 From Stdlib Require Import ZArith List PArith Bool Ascii String.
 From AizelinSAT Require Import Lrat.
 Import ListNotations.
@@ -73,6 +74,25 @@ Fixpoint lex_lines (ls : list (list ascii)) : option (list tok) :=
 
 Definition lex (s : string) : option (list tok) := lex_lines (split_on is_nl (explode s)).
 
+(** Fin de fichier des instances SATLIB : une ligne « % », puis seulement des lignes vides ou « 0 ».
+    Elle est retirée avant l'analyse d'une CNF ; toute autre ligne après « % » fait refuser le fichier. *)
+Definition words (l : list ascii) : list (list ascii) :=
+  filter (fun w => negb (Nat.eqb (List.length w) 0)) (split_on is_space l).
+
+Definition is_percent_line (l : list ascii) : bool :=
+  match words l with [["%"%char]] => true | _ => false end.
+
+Definition is_trailer_line (l : list ascii) : bool :=
+  match words l with [] => true | [["0"%char]] => true | _ => false end.
+
+Fixpoint strip_satlib (ls : list (list ascii)) : list (list ascii) :=
+  match ls with
+  | [] => []
+  | l :: ls' => if is_percent_line l && forallb is_trailer_line ls' then [] else l :: strip_satlib ls'
+  end.
+
+Definition lex_dimacs (s : string) : option (list tok) := lex_lines (strip_satlib (split_on is_nl (explode s))).
+
 (** * Analyse syntaxique *)
 
 (** Entiers jusqu'au prochain 0. *)
@@ -99,7 +119,7 @@ Fixpoint parse_cnf_fuel (fuel : nat) (ts : list tok) : option cnf :=
   end.
 
 Definition parse_dimacs (s : string) : option cnf :=
-  match lex s with Some ts => parse_cnf_fuel (List.length ts) ts | None => None end.
+  match lex_dimacs s with Some ts => parse_cnf_fuel (List.length ts) ts | None => None end.
 
 Definition all_pos (zs : list Z) : bool := forallb (fun z => 0 <? z) zs.
 

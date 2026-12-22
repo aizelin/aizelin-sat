@@ -16,6 +16,7 @@ let run cnf_path lrat_path =
   else (print_endline "s NOT VERIFIED"; exit 1)
 
 let () =
+  Conv.grow_stack ();
   match Sys.argv with
   | [| _; cnf; lrat |] -> Conv.guard "aizelin-check" (fun () -> run cnf lrat)
   | _ ->

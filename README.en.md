@@ -30,7 +30,7 @@ SAT solver and LRAT certificate checker, verified in Rocq 9.2 (standard library 
 
 - The Rocq kernel, extraction (`ExtrOcamlNatInt`: `nat` becomes `int`; `ExtrOcamlString`), the OCaml compiler and runtime.
 - The OCaml code outside the oracle (`solver/main.ml`, `report.ml`, `conv.ml`, `check.ml`): reading files, printing the answer and the model, writing the certificate.
-- `parse_dimacs`, extracted from Rocq, defines the formula that is read. The theorems are about it; no specification of the DIMACS format is proven. `c` and `p` lines are ignored.
+- `parse_dimacs`, extracted from Rocq, defines the formula that is read. The theorems are about it; no specification of the DIMACS format is proven. `c` and `p` lines are ignored, as is the trailer of SATLIB instances: a `%` line followed only by blank or `0` lines. Anything else after `%` makes the file rejected.
 
 An UNSAT certificate can be checked again on its own with `aizelin-check`.
 
@@ -52,7 +52,7 @@ aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]
 aizelin-check FILE.cnf FILE.lrat
 ```
 
-`aizelin-sat` exit codes: 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 error. For large files: `ulimit -s unlimited`.
+`aizelin-sat` exit codes: 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 error. The parsers being recursive, the binaries raise their own stack limit at startup (unlimited, else the hard limit; through `/bin/sh`).
 
 - `fast` (default): oracle with two watched literals, VSIDS, 1-UIP, Luby restarts.
 - `core`: the kernel without an oracle, each step scans the clauses.
@@ -104,7 +104,6 @@ On the 18 instances run with all three solvers, `ref` times out on 4, `core` on 
 - **RUP** certificates only: no RAT, hence neither full DRAT nor RAT-based preprocessing.
 - No preprocessing or simplification.
 - `aizelin-check` needs the hints in order of use, the last one naming the falsified clause; a "unit" clause with a repeated literal is rejected.
-- The trailer of SATLIB instances (`%`) is rejected.
 - The oracle sizes its tables by the largest variable number, even if numbering is sparse.
 - The reference CDCL scans every clause with a list assignment: it is only for small instances.
 

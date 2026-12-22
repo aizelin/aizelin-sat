@@ -7,6 +7,7 @@ ROCQ_BIN=${ROCQ_BIN:-$HOME/.opam/riscv-verified/bin}
 export PATH="$ROCQ_BIN:$PATH"
 cd "$root"
 mkdir -p build && : > build/log.txt
+rm -f spec/*.vo spec/*.vos spec/*.vok   # pas de .vo d'une compilation précédente
 rc=0
 for f in $(grep '\.v$' _CoqProject); do
   if rocq compile -w -deprecated-since-9.0 -Q spec AizelinSAT "$f" >> build/log.txt 2>&1; then
@@ -16,5 +17,6 @@ for f in $(grep '\.v$' _CoqProject); do
   fi
 done
 tail -n 80 build/log.txt
+if [ $rc -eq 0 ]; then python3 scripts/check-axioms.py --log build/log.txt spec || rc=1; fi
 [ $rc -eq 0 ] && echo PASS || echo FAIL
 exit $rc

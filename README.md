@@ -30,7 +30,7 @@ Solveur SAT et vérificateur de certificats LRAT, vérifiés en Rocq 9.2 (biblio
 
 - Le noyau de Rocq, l'extraction (`ExtrOcamlNatInt` : `nat` devient `int` ; `ExtrOcamlString`), le compilateur et le runtime OCaml.
 - Le code OCaml hors oracle (`solver/main.ml`, `report.ml`, `conv.ml`, `check.ml`) : lecture des fichiers, affichage de la réponse et du modèle, écriture du certificat.
-- `parse_dimacs`, extrait de Rocq, définit la formule lue. Les théorèmes portent sur elle ; aucune spécification du format DIMACS n'est prouvée. Les lignes `c` et `p` sont ignorées.
+- `parse_dimacs`, extrait de Rocq, définit la formule lue. Les théorèmes portent sur elle ; aucune spécification du format DIMACS n'est prouvée. Les lignes `c` et `p` sont ignorées, ainsi que la fin des instances SATLIB : une ligne `%` suivie seulement de lignes vides ou `0`. Tout autre contenu après `%` fait refuser le fichier.
 
 Un certificat UNSAT se revérifie à part avec `aizelin-check`.
 
@@ -52,7 +52,7 @@ aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]
 aizelin-check FILE.cnf FILE.lrat
 ```
 
-Codes de `aizelin-sat` : 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 erreur. Sur de gros fichiers : `ulimit -s unlimited`.
+Codes de `aizelin-sat` : 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 erreur. Les analyseurs étant récursifs, les binaires relèvent eux-mêmes leur limite de pile au lancement (illimitée, sinon la limite dure ; par `/bin/sh`).
 
 - `fast` (défaut) : oracle à deux littéraux surveillés, VSIDS, 1-UIP, redémarrages de Luby.
 - `core` : le noyau sans oracle, chaque pas balaie les clauses.
@@ -104,7 +104,6 @@ Sur les 18 instances lancées avec les trois solveurs, `ref` dépasse le délai 
 - Certificats **RUP** seulement : pas de RAT, donc ni DRAT complet ni prétraitement fondé sur RAT.
 - Pas de prétraitement ni de simplification.
 - `aizelin-check` demande les indices dans l'ordre d'utilisation, le dernier désignant la clause falsifiée ; une clause « unitaire » avec un littéral en double est refusée.
-- La fin de fichier des instances SATLIB (`%`) est refusée.
 - L'oracle alloue ses tables selon le plus grand numéro de variable, même clairsemé.
 - Le CDCL de référence balaie toutes les clauses avec une affectation en liste : il ne sert qu'aux petites instances.
 

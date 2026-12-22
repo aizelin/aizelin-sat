@@ -12,6 +12,7 @@ compteur de refus doit être non nul.
 """
 import os
 import random
+import resource
 import subprocess
 import sys
 
@@ -231,6 +232,42 @@ def rejections():
     expect_code("junk_check", [CHECK, junk, good], (2,))
 
 
+def big_and_satlib():
+    """Fin SATLIB « % » / « 0 » ; 20 000 variables avec une pile limitée à 8 Mio au lancement."""
+    for name, text, code in [
+        ("satlib_sat", "p cnf 2 2\n1 2 0\n-1 2 0\n%\n0\n\n", 10),
+        ("satlib_unsat", "p cnf 1 2\n1 0\n-1 0\n%\n0\n", 20),
+        ("satlib_milieu", "p cnf 2 2\n1 2 0\n%\n-1 2 0\n", 1),
+    ]:
+        cnf = os.path.join(INST, f"{name}.cnf")
+        proof = os.path.join(INST, f"{name}.lrat")
+        write(cnf, text)
+        expect_code(name, solver_cmd(cnf, proof), (code,))
+        if code == 20:
+            expect_code(name + "_check", [CHECK, cnf, proof], (0,))
+
+    def small_stack():
+        _, hard = resource.getrlimit(resource.RLIMIT_STACK)
+        resource.setrlimit(resource.RLIMIT_STACK, (8 * 1024 * 1024, hard))
+
+    n = 20000
+    env = {k: v for k, v in os.environ.items() if k != "AIZELIN_STACK"}
+
+    def small(name, cmd, code):
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, preexec_fn=small_stack, env=env)
+        result(name, None if r.returncode == code else f"code {r.returncode} {r.stderr.strip()[:200]}, attendu {code}")
+
+    cnf = os.path.join(INST, "big_sat.cnf")
+    write(cnf, gen_cnf.dimacs(n, [[i, i + 1] for i in range(1, n)]))
+    small("big_sat", [SOLVER, cnf, "--solver", SOLVER_KIND], 10)
+    # UNSAT sans recherche : deux unités contraires en tête d'une longue formule
+    cnf = os.path.join(INST, "big_unsat.cnf")
+    proof = os.path.join(INST, "big_unsat.lrat")
+    write(cnf, gen_cnf.dimacs(n, [[1], [-1]] + [[i, i + 1] for i in range(1, n)]))
+    small("big_unsat", [SOLVER, cnf, "--proof", proof, "--solver", SOLVER_KIND], 20)
+    small("big_unsat_check", [CHECK, cnf, proof], 0)
+
+
 def main():
     global SOLVER_KIND, SMALL
     args = sys.argv[1:]
@@ -287,6 +324,7 @@ def main():
 
     rejections()
     header()
+    big_and_satlib()
     if SOLVER_KIND == "fast":
         liars()
 

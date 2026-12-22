@@ -27,11 +27,24 @@ let chars_of_string s =
   let rec go i acc = if i < 0 then acc else go (i - 1) (s.[i] :: acc) in
   go (String.length s - 1) []
 
-(* Les analyseurs extraits ne sont pas récursifs terminaux : sans grande pile, les gros fichiers débordent. *)
+(* Les analyseurs extraits ne sont pas récursifs terminaux et OCaml 4.14 s'exécute sur la pile du système (souvent
+   8 Mio) : le programme se relance une fois, dans le même processus, avec la pile illimitée ou à la limite dure.
+   Sans [/bin/sh], il continue avec la pile courante. *)
+let grow_stack () =
+  let var = "AIZELIN_STACK" in
+  if Sys.getenv_opt var = None then begin
+    Unix.putenv var "1";
+    let script =
+      "ulimit -s unlimited 2>/dev/null || ulimit -s \"$(ulimit -H -s)\" 2>/dev/null; exec \"$0\" \"$@\"" in
+    let args = List.tl (Array.to_list Sys.argv) in
+    try Unix.execv "/bin/sh" (Array.of_list ("sh" :: "-c" :: script :: Sys.executable_name :: args))
+    with Unix.Unix_error _ -> ()
+  end
+
 let guard prog f =
   try f () with
   | Stack_overflow ->
-      Printf.eprintf "%s : pile insuffisante, lancer `ulimit -s unlimited` avant\n" prog;
+      Printf.eprintf "%s : pile insuffisante (relever la limite dure : ulimit -s)\n" prog;
       exit 1
   | Out_of_memory ->
       Printf.eprintf "%s : mémoire insuffisante\n" prog;

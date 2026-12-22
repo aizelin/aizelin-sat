@@ -99,6 +99,26 @@ Proof. vm_compute. reflexivity. Qed.
 Example php32_unsat : forall f, parse_dimacs php32_cnf = Some f -> unsat f.
 Proof. intros f H. exact (check_strings_sound _ _ f H php32_ok). Qed.
 
+(** Fin SATLIB : « % » puis « 0 » ignorés en fin de CNF, et seulement là. *)
+Example satlib_trailer : parse_dimacs "p cnf 2 1
+1 -2 0
+%
+0
+
+" = Some ((1 :: -2 :: nil) :: nil).
+Proof. vm_compute. reflexivity. Qed.
+
+Example satlib_percent_milieu : parse_dimacs "1 -2 0
+%
+2 0
+" = None.
+Proof. vm_compute. reflexivity. Qed.
+
+Example satlib_pas_en_lrat : parse_lrat "%
+0
+" = None.
+Proof. vm_compute. reflexivity. Qed.
+
 Print Assumptions php32_unsat.
 Print Assumptions lrat_check_sound.
 Print Assumptions check_strings_sound.
