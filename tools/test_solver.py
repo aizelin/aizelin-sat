@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+"""Teste build/bin/aizelin-sat, aizelin-check et aizelin-liar (appelé par scripts/test-solver.sh).
+
+usage : test_solver.py [--solver fast|core|ref] [--small]
+Avec fast (défaut), tout refus du noyau opposé à l'oracle (compteur [rejects]) est un échec.
+--small : jeu réduit, pour core et ref.
+
+Réponses comparées à la force brute (n <= 20) ou à la réponse connue ; chaque modèle est évalué sur la formule ;
+chaque certificat UNSAT passe par aizelin-check ; des certificats faux doivent être refusés.
+Avec fast, aizelin-liar oppose ensuite au noyau des oracles menteurs : mêmes exigences sur les réponses, et le
+compteur de refus doit être non nul.
+"""
+import os
+import random
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+import gen_cnf  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SOLVER = os.path.join(ROOT, "build", "bin", "aizelin-sat")
+CHECK = os.path.join(ROOT, "build", "bin", "aizelin-check")
+LIAR = os.path.join(ROOT, "build", "bin", "aizelin-liar")
+INST = os.path.join(ROOT, "build", "inst", "test")
+TIMEOUT = 120
+
+SOLVER_KIND = "fast"
+SMALL = False
+
+done = 0
+rejects = 0
+failed = []
+counts = {"SAT": 0, "UNSAT": 0}
+
+
+def brute(n, cls):
+    """Force brute en parallèle sur les bits : le bit a d'un entier = valeur sous l'affectation a."""
+    size = 1 << n
+    full = (1 << size) - 1
+    tables = []
+    for v in range(n):
+        half = 1 << v
+        t = ((1 << half) - 1) << half
+        width = 2 * half
+        while width < size:
+            t |= t << width
+            width *= 2
+        tables.append(t)
+    models = full
+    for c in cls:
+        s = 0
+        for l in c:
+            s |= tables[l - 1] if l > 0 else full ^ tables[-l - 1]
+        models &= s
+    return "SAT" if models else "UNSAT"
+
+
+def run(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
+
+
+def write(path, text):
+    with open(path, "w", newline="\n") as f:
+        f.write(text)
+
+
+def result(name, problem):
+    global done
+    done += 1
+    if problem:
+        failed.append(f"{name} : {problem}")
+
+
+def solver_cmd(cnf, proof):
+    return [SOLVER, cnf, "--proof", proof, "--stats", "--solver", SOLVER_KIND]
+
+
+def solve_and_check(name, n, cls, expected):
+    global rejects
+    cnf = os.path.join(INST, name + ".cnf")
+    proof = os.path.join(INST, name + ".lrat")
+    write(cnf, gen_cnf.dimacs(n, cls))
+    if os.path.exists(proof):
+        os.remove(proof)
+    try:
+        r = run(solver_cmd(cnf, proof))
+        answer = {10: "SAT", 20: "UNSAT"}.get(r.returncode)
+        if answer is None:
+            return result(name, f"code {r.returncode} {r.stderr.strip()[:200]}")
+        lines = r.stdout.splitlines()
+        status = "s SATISFIABLE" if answer == "SAT" else "s UNSATISFIABLE"
+        if status not in lines:
+            return result(name, f"ligne '{status}' absente")
+        if SOLVER_KIND == "fast":
+            stats = dict(l.split()[1:3] for l in lines if l.startswith("c "))
+            if "rejects" not in stats:
+                return result(name, "compteur rejects absent")
+            rejects += int(stats["rejects"])
+            if stats["rejects"] != "0":
+                return result(name, f"{stats['rejects']} réponses de l'oracle refusées")
+        if expected and answer != expected:
+            return result(name, f"réponse {answer}, attendu {expected}")
+        counts[answer] += 1
+        return result(name, check_answer(answer, lines, cnf, proof, n, cls))
+    except subprocess.TimeoutExpired:
+        return result(name, f"délai de {TIMEOUT} s dépassé")
+
+
+def check_answer(answer, lines, cnf, proof, n, cls):
+    """Modèle évalué sur la formule, ou certificat accepté par aizelin-check ; None si tout va bien."""
+    if answer == "SAT":
+        toks = [int(t) for l in lines if l.startswith("v ") for t in l[2:].split()]
+        if not toks or toks[-1] != 0 or sorted(map(abs, toks[:-1])) != list(range(1, n + 1)):
+            return "ligne v mal formée"
+        model = set(toks[:-1])
+        if not all(any(l in model for l in c) for c in cls):
+            return "modèle faux"
+        if os.path.exists(proof):
+            return "certificat écrit pour une réponse SAT"
+    else:
+        k = run([CHECK, cnf, proof])
+        if k.returncode != 0:
+            return f"certificat refusé (code {k.returncode})"
+    return None
+
+
+def short(seed):
+    """Petite CNF riche en clauses unitaires et binaires, avec doublons."""
+    r = random.Random(f"short {seed}")
+    n = r.randint(1, 10)
+    cls = []
+    for _ in range(r.randint(1, 2 * n + 2)):
+        c = [r.randint(1, n) * r.choice((1, -1)) for _ in range(r.choices([1, 2, 3], weights=[3, 5, 2])[0])]
+        cls.append(c)
+        if r.random() < 0.1:
+            cls.append(list(c))
+    return n, cls
+
+
+def liars():
+    """Le noyau contre des oracles menteurs : la réponse reste celle de la force brute, preuves comprises."""
+    instances = [(f"mixed{s}", gen_cnf.mixed(s)) for s in range(150)]
+    instances += [(f"short{s}", short(s)) for s in range(50)]
+    instances += [(f"r14_{s}", gen_cnf.rand3(14, 4.3, s)) for s in range(30)]
+    instances += [(f"r20_{s}", gen_cnf.rand3(20, 4.3, s)) for s in range(20)]
+    instances += [(f"php{m}_{n}", gen_cnf.php(m, n)) for m, n in [(3, 2), (4, 3), (5, 4), (4, 4)]]
+    for mode in ("learnt", "mix", "empty"):
+        lies = refused = 0
+        got = {"SAT": 0, "UNSAT": 0}
+        for seed, (iname, (n, cls)) in enumerate(instances):
+            name = f"menteur_{mode}_{iname}"
+            cnf = os.path.join(INST, "liar.cnf")
+            proof = os.path.join(INST, "liar.lrat")
+            write(cnf, gen_cnf.dimacs(n, cls))
+            if os.path.exists(proof):
+                os.remove(proof)
+            try:
+                r = run([LIAR, mode, str(seed), cnf, proof])
+            except subprocess.TimeoutExpired:
+                result(name, f"délai de {TIMEOUT} s dépassé")
+                continue
+            answer = {10: "SAT", 20: "UNSAT"}.get(r.returncode)
+            if answer is None:
+                result(name, f"code {r.returncode} {r.stderr.strip()[:200]}")
+                continue
+            lines = r.stdout.splitlines()
+            stats = dict(l.split()[1:3] for l in lines if l.startswith("c "))
+            lies += int(stats["lies"])
+            refused += int(stats["rejects"])
+            expected = brute(n, cls)
+            if answer != expected:
+                result(name, f"réponse {answer}, attendu {expected}")
+                continue
+            got[answer] += 1
+            # la ligne v couvre les variables des clauses ; aizelin-liar ignore l'en-tête
+            seen = max((abs(l) for c in cls for l in c), default=0)
+            result(name, check_answer(answer, lines, cnf, proof, seen, cls))
+        print(f"oracle menteur {mode} : {len(instances)} instances (SAT {got['SAT']}, UNSAT {got['UNSAT']}), "
+              f"mensonges {lies}, refus du noyau {refused}")
+        result(f"menteur_{mode}_compteurs", None if lies > 0 and refused > 0 else "aucun mensonge refusé")
+
+
+def header():
+    """En-tête plus petit ou plus grand que les variables utilisées ; formules sans variable."""
+    for name, text, code, width in [
+        ("vide", "p cnf 0 0\n", 10, 0),
+        ("clause_vide_seule", "p cnf 0 1\n0\n", 20, 0),
+        ("entete_petit", "c commentaire\np cnf 1 2\n1 5 0\n-5 0\n", 10, 5),
+        ("entete_grand", "p cnf 8 1\n-2 0\n", 10, 8),
+        ("sans_entete", "1 2 0\n-1 0\n-2 0\n", 20, 0),
+    ]:
+        cnf = os.path.join(INST, f"{name}.cnf")
+        proof = os.path.join(INST, f"{name}.lrat")
+        write(cnf, text)
+        r = run(solver_cmd(cnf, proof))
+        if r.returncode != code:
+            result(name, f"code {r.returncode}, attendu {code}")
+        elif code == 20:
+            expect_code(name, [CHECK, cnf, proof], (0,))
+        else:
+            toks = [int(t) for l in r.stdout.splitlines() if l.startswith("v ") for t in l[2:].split()]
+            result(name, None if len(toks) == width + 1 else f"ligne v : {toks}")
+
+
+def expect_code(name, cmd, codes):
+    r = run(cmd)
+    result(name, None if r.returncode in codes else f"code {r.returncode}, attendu {codes}")
+
+
+def rejections():
+    """Le vérificateur doit refuser : preuve pour une formule satisfaisable, preuve tronquée, texte illisible."""
+    sat = os.path.join(INST, "neg_sat.cnf")
+    write(sat, "p cnf 2 2\n1 2 0\n-1 2 0\n")
+    for k, text in enumerate(["3 0 1 2 0\n", "3 2 0 1 2 0\n4 0 3 0\n", "", "3 0 0\n"]):
+        p = os.path.join(INST, f"neg_sat{k}.lrat")
+        write(p, text)
+        expect_code(f"neg_sat{k}", [CHECK, sat, p], (1,))
+    n, cls = gen_cnf.php(5, 4)
+    cnf = os.path.join(INST, "neg_php.cnf")
+    good = os.path.join(INST, "neg_php.lrat")
+    write(cnf, gen_cnf.dimacs(n, cls))
+    expect_code("neg_php_solve", solver_cmd(cnf, good), (20,))
+    lines = open(good).read().splitlines()
+    cut = os.path.join(INST, "neg_php_cut.lrat")
+    write(cut, "\n".join(lines[:-1]) + "\n")
+    expect_code("neg_php_cut", [CHECK, cnf, cut], (1,))
+    junk = os.path.join(INST, "junk.cnf")
+    write(junk, "p cnf 1 1\n1 x 0\n")
+    expect_code("junk_solver", [SOLVER, junk, "--solver", SOLVER_KIND], (1,))
+    expect_code("junk_check", [CHECK, junk, good], (2,))
+
+
+def main():
+    global SOLVER_KIND, SMALL
+    args = sys.argv[1:]
+    while args:
+        if args[0] == "--small":
+            SMALL, args = True, args[1:]
+        elif args[0] == "--solver" and len(args) > 1 and args[1] in ("fast", "core", "ref"):
+            SOLVER_KIND, args = args[1], args[2:]
+        else:
+            sys.exit(__doc__)
+    os.makedirs(INST, exist_ok=True)
+
+    # (a) petites CNF aléatoires contre la force brute
+    for seed in range(100 if SMALL else 400):
+        n, cls = gen_cnf.mixed(seed)
+        solve_and_check(f"mixed{seed}", n, cls, brute(n, cls))
+    for seed in range(20 if SMALL else 60):
+        n, cls = gen_cnf.rand3(14, 4.3, seed)
+        solve_and_check(f"small3_{seed}", n, cls, brute(n, cls))
+    for seed in range(100 if SMALL else 600):
+        n, cls = short(seed)
+        solve_and_check(f"short{seed}", n, cls, brute(n, cls))
+    if SOLVER_KIND == "fast" and not SMALL:
+        for seed in range(400, 2000):
+            n, cls = gen_cnf.mixed(seed)
+            solve_and_check(f"mixed{seed}", n, cls, brute(n, cls))
+    small = done
+
+    # variables absentes des clauses, variables au-delà de l'en-tête, tautologies à doublons
+    solve_and_check("gaps_sat", 9, [[2, -5], [5], [-2, 7]], "SAT")
+    solve_and_check("gaps_unsat", 9, [[2, 5], [-2, 5], [2, -5], [-2, -5]], "UNSAT")
+    solve_and_check("taut_only", 3, [[1, 1, -1], [2], [3, -3]], "SAT")
+    solve_and_check("no_clause", 3, [], "SAT")
+
+    # (b) pigeons et 3-SAT de taille moyenne
+    for m, n in [(3, 2), (4, 3), (5, 4), (6, 5), (4, 4), (6, 6), (8, 8)]:
+        solve_and_check(f"php{m}_{n}", *gen_cnf.php(m, n), "UNSAT" if m > n else "SAT")
+    for n in (30, 50) if SMALL else (30, 50, 75):
+        for seed in range(6):
+            solve_and_check(f"rand3_{n}_{seed}", *gen_cnf.rand3(n, 4.26, seed), None)
+
+    # (c) instances plus grandes (apprentissage, redémarrages, renormalisation des activités)
+    if SOLVER_KIND == "fast" and not SMALL:
+        for m, n in [(7, 6), (8, 7), (9, 8)]:
+            solve_and_check(f"php{m}_{n}", *gen_cnf.php(m, n), "UNSAT")
+        for n in (100, 125, 150, 175):
+            for seed in range(6):
+                solve_and_check(f"rand3_{n}_{seed}", *gen_cnf.rand3(n, 4.26, seed), None)
+
+    # certificats déjà suivis dans tests/
+    for name in ("php32", "php43", "php54", "rand12"):
+        base = os.path.join(ROOT, "tests", name)
+        expect_code(f"tests/{name}", [CHECK, base + ".cnf", base + ".lrat"], (0,))
+
+    rejections()
+    header()
+    if SOLVER_KIND == "fast":
+        liars()
+
+    for line in failed[:20]:
+        print("ECHEC", line)
+    print(f"force brute : {small} instances ; réponses vérifiées : SAT {counts['SAT']}, UNSAT {counts['UNSAT']}")
+    if SOLVER_KIND == "fast":
+        print(f"refus du noyau opposés à l'oracle : {rejects}")
+    print(f"{'FAIL' if failed else 'PASS'} {done - len(failed)}/{done} (solveur {SOLVER_KIND})")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
