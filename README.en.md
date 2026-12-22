@@ -2,23 +2,112 @@
 
 [Français](README.md) · **English**
 
-Aizelin project 9: a verified SAT solver in Rocq (standard library only), independent of the RISC-V stack.
+SAT solver and LRAT certificate checker, verified in Rocq 9.2 (standard library only). Aizelin project 9, independent of the RISC-V stack.
 
-## Status (milestone 1)
-- `spec/Lrat.v`: **LRAT (RUP fragment)** certificate checker (additions with hint chains, deletions) over DIMACS-style integer literals, clause database in `PositiveMap`. Main theorem `lrat_check_sound : lrat_check f p = true -> unsat f`, where `unsat f` means no valuation satisfies every clause of `f`.
-- `spec/Dimacs.v`: DIMACS and LRAT text reader (`c`/`p` lines ignored, negative hints = RAT rejected) and `check_strings_sound`.
-- `spec/TestLrat.v` (`vm_compute`): pigeonhole 3→2 (9 clauses), 4→3 (22), 5→4 (45), random 3-SAT with 12 variables and 70 clauses; nine rejected cases.
-- `Print Assumptions`: closed under the global context.
+## What is proven
 
-Limits: no RAT; a unit clause with a repeated literal is rejected (conservative).
+`aizelin-sat` runs `solve_fast` (`spec/Fast.v`), extracted to OCaml. The search is driven by an unverified OCaml oracle; the kernel checks each of its proposals. For **every** oracle:
 
-Instances in `tests/` come from `python3 tools/gen_lrat.py`. Build: `bash scripts/build.sh` in WSL with Rocq 9.2.
+| Theorem | Statement |
+|---|---|
+| `solve_fast_unsat_sound` | an answer `Unsat p` implies `lrat_check f p = true` |
+| `solve_fast_sat_sound` | an answer `Sat v` implies `sat_cnf v f` |
+| `solve_fast_complete` | with no literal 0 and fuel at least (R+1)·`cdcl_bound f`, the answer is never `Unknown` |
 
-Solvers: `spec/Dpll.v` (DPLL, `solve_unsat_sound`, `solve_sat_sound`), `spec/Analyze.v` (1-UIP conflict analysis, `analyze_uip`, `learn_implied`), `spec/Cdcl.v` (CDCL with learning, non-chronological backjumping and explicit fuel; `solve_cdcl_unsat_sound`, `solve_cdcl_sat_sound`). Every learned clause goes through the checker's `add_ok` before entering the database, so soundness does not depend on the analysis. Exhausted fuel (`CFuel`) is distinct from a checker refusal (`CFail`); `cdcl_no_fail` proves the loop never returns `CFail` under the invariant `Inv` (`spec/Trace.v`: clauses without zero literal or duplicates, consistent trail, ordered levels, 1-UIP analysis always accepted by `add_ok`). `spec/Normalize.v` runs before the loop: duplicate literals are removed (`nodup`) and each modified clause is added by a one-hint RUP step; a modified clause that is tautological is dropped (`[1;1;-1]`), a tautology without duplicates is kept (`[1;-1]`); `normalize_spec` (the resulting database contains the normalized clauses), `normalize_sat` and `nodup_sat` (semantic equivalence). `solve_cdcl` returns `Unknown` if a clause contains literal 0; otherwise `cdcl_start_no_fail`: the start establishes the initial invariant and the loop never returns `CFail`. `spec/Termination.v`: `solve_cdcl_complete`: with no literal 0 and fuel at least `cdcl_bound f` = 2^(N+2) (N variables), `solve_cdcl` returns `Sat` or `Unsat`; the measure is the prefix rank of the trail read as a word over {decision, propagation}.
+`R` is the restart budget and `cdcl_bound f` = 2^(N+2), where N is the number of variables.
 
-Limits: the fuel bound is exponential in the number of variables (a unary integer, practical under `vm_compute` for about twenty variables at most), no clause deletion, naive scanning propagation.
+| Other theorems | Statement |
+|---|---|
+| `lrat_check_sound` | `lrat_check f p = true -> unsat f`: no valuation satisfies `f` |
+| `lrat_check_fast_eq` | the checker run by `aizelin-check` answers like `lrat_check` |
+| `check_strings_sound` | the same guarantee from the DIMACS and LRAT texts |
+| `solve_cdcl_unsat_sound`, `solve_cdcl_sat_sound`, `solve_cdcl_complete` | the reference CDCL (`--solver ref`) |
+| `solve_unsat_sound`, `solve_sat_sound` | a DPLL (`spec/Dpll.v`), not part of the binaries |
 
-Next: two-watched-literal propagation, decision heuristic, clause deletion; extraction or bedrock2.
+`Print Assumptions` reports "Closed under the global context" for these theorems: no axiom.
+
+## What is trusted
+
+- The Rocq kernel, extraction (`ExtrOcamlNatInt`: `nat` becomes `int`; `ExtrOcamlString`), the OCaml compiler and runtime.
+- The OCaml code outside the oracle (`solver/main.ml`, `report.ml`, `conv.ml`, `check.ml`): reading files, printing the answer and the model, writing the certificate.
+- `parse_dimacs`, extracted from Rocq, defines the formula that is read. The theorems are about it; no specification of the DIMACS format is proven. `c` and `p` lines are ignored.
+
+An UNSAT certificate can be checked again on its own with `aizelin-check`.
+
+**The oracle** (`solver/oracle.ml`, `solver/adapter.ml`) cannot make an answer wrong: learned clauses go through the RUP checker, propagations, decisions and backjumps are re-checked, a model is evaluated on the formula. It can still slow the solver down (a rejected proposal costs one fallback step, a scan of the clauses; at most 2^30 useless restarts), exhaust memory, loop or raise an exception, in which case there is no answer. The theorems are about pure oracles; the OCaml oracle updates its state in place, but the kernel only hands that state back to it and reads nothing but its answers.
+
+## Build and test
+
+Linux or WSL, an opam switch with Rocq 9.2 and `ocamlfind`, Python 3. `ROCQ_BIN` points to the directory of `rocq` (default: `~/.opam/riscv-verified/bin`).
+
+```
+bash scripts/build.sh          # proofs, log in build/log.txt
+bash scripts/solver-build.sh   # extraction and binaries in build/bin/
+bash scripts/test-solver.sh    # tests; options: --solver fast|core|ref, --small
+bash scripts/bench.sh          # measurements in build/bench/
+```
+
+```
+aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]
+aizelin-check FILE.cnf FILE.lrat
+```
+
+`aizelin-sat` exit codes: 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 error. For large files: `ulimit -s unlimited`.
+
+- `fast` (default): oracle with two watched literals, VSIDS, 1-UIP, Luby restarts.
+- `core`: the kernel without an oracle, each step scans the clauses.
+- `ref`: `solve_cdcl`, the CDCL written entirely in Rocq.
+
+The tests compare answers with brute force, have every UNSAT certificate re-checked by `aizelin-check` and evaluate every model. `aizelin-liar` (test only) runs the kernel against lying oracles: every learned clause falsified, answers of any kind falsified, two answers out of three claiming the empty clause; the answers must still match brute force and rejections must be counted.
+
+Tests inside Rocq (`vm_compute`): `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v`. The instances in `tests/` come from `python3 tools/gen_lrat.py`.
+
+## Measurements
+
+Wall-clock seconds (`scripts/bench.sh`), 60 s timeout, a single run per measurement; Ryzen 5 5600G under WSL2 (10 threads). The machine was compiling other things during the run (load 11 to 14 on 10 threads): times are inflated and should be read as orders of magnitude.
+
+| Instance | var. / cl. | Answer | `ref` | `core` | `fast` | Proof (steps) | Check |
+|---|---|---|--:|--:|--:|--:|--:|
+| `php_6_5` | 30 / 81 | UNSAT | 0.13 | 0.03 | 0.01 | 145 | 0.01 |
+| `php_7_6` | 42 / 133 | UNSAT | 3.38 | 0.59 | 0.07 | 761 | 0.12 |
+| `php_8_7` | 56 / 204 | UNSAT | > 60 | 42.6 | 0.89 | 3,611 | 0.95 |
+| `php_9_8` | 72 / 297 | UNSAT | > 60 | > 60 | 9.83 | 18,953 | 7.60 |
+| `php_10_9` | 90 / 415 | — | · | · | > 60 |  |  |
+| `r3_50_1` | 50 / 213 | UNSAT | 0.34 | 0.05 | 0.01 | 72 | 0.02 |
+| `r3_50_2` | 50 / 213 | SAT | 0.30 | 0.05 | 0.01 |  |  |
+| `r3_50_3` | 50 / 213 | SAT | 0.02 | 0.01 | 0.01 |  |  |
+| `r3_75_1` | 75 / 320 | SAT | 4.69 | 0.63 | 0.03 |  |  |
+| `r3_75_2` | 75 / 320 | SAT | 2.25 | 0.25 | 0.03 |  |  |
+| `r3_75_3` | 75 / 320 | SAT | 1.25 | 0.14 | 0.02 |  |  |
+| `r3_90_1` | 90 / 383 | UNSAT | > 60 | 12.7 | 0.06 | 211 | 0.06 |
+| `r3_100_1` | 100 / 426 | SAT | 40.1 | 4.00 | 0.06 |  |  |
+| `r3_100_2` | 100 / 426 | SAT | 6.36 | 1.18 | 0.02 |  |  |
+| `r3_125_1` | 125 / 532 | SAT | 8.53 | 0.98 | 0.09 |  |  |
+| `r3_150_1` | 150 / 639 | UNSAT | > 60 | > 60 | 0.46 | 2,324 | 0.77 |
+| `r3_175_1` | 175 / 746 | UNSAT | · | · | 1.48 | 4,206 | 1.06 |
+| `r3_200_1` | 200 / 852 | UNSAT | · | · | 6.88 | 14,147 | 2.86 |
+| `r3_200_2` | 200 / 852 | UNSAT | · | · | 25.0 | 22,460 | 16.4 |
+| `r3_225_1` | 225 / 958 | UNSAT | · | · | 15.1 | 22,678 | 10.8 |
+| `r3_250_1` | 250 / 1065 | — | · | · | > 60 |  |  |
+| `r3_250_2` | 250 / 1065 | — | · | · | > 60 |  |  |
+| `sat_250_1` | 250 / 750 | SAT | 1.73 | 0.20 | 0.05 |  |  |
+| `sat_500_1` | 500 / 1250 | SAT | 4.85 | 0.16 | 0.06 |  |  |
+| `sat_1000_1` | 1000 / 2000 | SAT | 19.7 | 1.10 | 0.25 |  |  |
+
+"Proof" and "Check" are for `fast`: certificate length and `aizelin-check` time. `·`: not run. `php_M_N`: M pigeons in N holes; `r3_N_s`: random 3-SAT with N variables (ratio 4.26); `sat_N_s`: under-constrained random 3-SAT.
+
+On the 18 instances run with all three solvers, `ref` times out on 4, `core` on 2, `fast` on none. `fast` times out on `php_10_9` and both `r3_250`, using more than 360 MB of resident memory.
+
+## Limits
+
+- No clause deletion (`Del`): the database and the cost of each conflict keep growing, and the proof stays in memory until it is written.
+- **RUP** certificates only: no RAT, hence neither full DRAT nor RAT-based preprocessing.
+- No preprocessing or simplification.
+- `aizelin-check` needs the hints in order of use, the last one naming the falsified clause; a "unit" clause with a repeated literal is rejected.
+- The trailer of SATLIB instances (`%`) is rejected.
+- The oracle sizes its tables by the largest variable number, even if numbering is sparse.
+- The reference CDCL scans every clause with a list assignment: it is only for small instances.
 
 ## Licence
+
 [Apache License 2.0](LICENSE).
