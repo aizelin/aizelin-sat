@@ -10,5 +10,6 @@ spec/Trace.v
 spec/Normalize.v
 spec/Cdcl.v
 spec/Termination.v
+spec/Fast.v
 spec/TestCdcl.v
 spec/TestCdclRand.v
