@@ -101,7 +101,7 @@ aizelin-check FILE.cnf FILE.lrat
 
 - `fast` (default): oracle with two watched literals, VSIDS, 1-UIP, Luby restarts.
 - `core`: the kernel without an oracle, each step scans the clauses.
-- `ref`: `solve_cdcl`, the CDCL written entirely in Rocq.
+- `ref`: `solve_cdcl`, the CDCL written entirely in Rocq. It gives no answer within 1800 s on the 20,000-variable satisfiable formula of the tests, which is therefore skipped for it.
 
 The tests compare answers with brute force, have every UNSAT certificate re-checked by `aizelin-check` and evaluate every model. `aizelin-liar` (test only) runs the kernel against lying oracles: every learned clause falsified, answers of any kind falsified, two answers out of three claiming the empty clause; the answers must still match brute force and rejections must be counted.
 

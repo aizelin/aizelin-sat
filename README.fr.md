@@ -101,7 +101,7 @@ Codes de `aizelin-sat` : 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 erreur. Les analyseurs �
 
 - `fast` (défaut) : oracle à deux littéraux surveillés, VSIDS, 1-UIP, redémarrages de Luby.
 - `core` : le noyau sans oracle, chaque pas balaie les clauses.
-- `ref` : `solve_cdcl`, le CDCL entièrement écrit en Rocq.
+- `ref` : `solve_cdcl`, le CDCL entièrement écrit en Rocq. Il ne répond pas en 1800 s sur la formule satisfiable à 20 000 variables des tests, qui lui est donc épargnée.
 
 Les tests comparent les réponses à une force brute, font revérifier chaque certificat UNSAT par `aizelin-check` et évaluent chaque modèle. `aizelin-liar` (test seulement) oppose au noyau des oracles menteurs : clauses apprises toutes faussées, réponses de toute nature faussées, deux réponses sur trois annonçant la clause vide ; les réponses doivent rester celles de la force brute et des refus doivent être comptés.
 

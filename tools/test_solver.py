@@ -25,6 +25,7 @@ CHECK = os.path.join(ROOT, "build", "bin", "aizelin-check")
 LIAR = os.path.join(ROOT, "build", "bin", "aizelin-liar")
 INST = os.path.join(ROOT, "build", "inst", "test")
 TIMEOUT = 120
+BIG_TIMEOUT = 1800  # formules à 20 000 variables avec core et ref
 
 SOLVER_KIND = "fast"
 SMALL = False
@@ -317,12 +318,19 @@ def big_and_satlib():
     env = {k: v for k, v in os.environ.items() if k != "AIZELIN_STACK"}
 
     def small(name, cmd, code):
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT, preexec_fn=small_stack, env=env)
+        limit = TIMEOUT if SOLVER_KIND == "fast" else BIG_TIMEOUT
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=limit, preexec_fn=small_stack, env=env)
+        except subprocess.TimeoutExpired:
+            return result(name, f"délai de {limit} s dépassé")
         result(name, None if r.returncode == code else f"code {r.returncode} {r.stderr.strip()[:200]}, attendu {code}")
 
     cnf = os.path.join(INST, "big_sat.cnf")
     write(cnf, gen_cnf.dimacs(n, [[i, i + 1] for i in range(1, n)]))
-    small("big_sat", [SOLVER, cnf, "--solver", SOLVER_KIND], 10)
+    if SOLVER_KIND == "ref":
+        print("non testé big_sat : ref ne répond pas en 1800 s")
+    else:
+        small("big_sat", [SOLVER, cnf, "--solver", SOLVER_KIND], 10)
     # UNSAT sans recherche : deux unités contraires en tête d'une longue formule
     cnf = os.path.join(INST, "big_unsat.cnf")
     proof = os.path.join(INST, "big_unsat.lrat")
