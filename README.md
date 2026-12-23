@@ -30,10 +30,7 @@ The search is fast and unverified; a proved kernel checks everything it proposes
 ## How it works
 
 <p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/how-it-works.en.dark.svg">
-  <img alt="How aizelin-sat works: an unverified OCaml oracle proposes, a kernel proved in Rocq checks each proposal, and returns SAT with a model or UNSAT with a certificate that aizelin-check can replay" src="docs/img/how-it-works.en.light.svg" width="640">
-</picture>
+  <img alt="How aizelin-sat works: an unverified OCaml oracle proposes, a kernel proved in Rocq checks each proposal and returns SAT with a model or UNSAT with a certificate that aizelin-check can replay" src="docs/img/how-it-works.en.svg" width="640">
 </p>
 
 The oracle picks the decisions and the clauses to learn. The kernel re-checks each proposal: a wrong oracle can prevent an answer, not falsify one.

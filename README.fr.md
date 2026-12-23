@@ -30,10 +30,7 @@ La recherche est rapide et non vérifiée ; un noyau prouvé contrôle tout ce q
 ## Principe
 
 <p align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/img/how-it-works.fr.dark.svg">
-  <img alt="Fonctionnement d'aizelin-sat : un oracle OCaml non vérifié propose, un noyau prouvé en Rocq contrôle chaque proposition et rend SAT avec un modèle ou UNSAT avec un certificat qu'aizelin-check peut rejouer" src="docs/img/how-it-works.fr.light.svg" width="640">
-</picture>
+  <img alt="Fonctionnement d'aizelin-sat : un oracle OCaml non vérifié propose, un noyau prouvé en Rocq contrôle chaque proposition et rend SAT avec un modèle ou UNSAT avec un certificat qu'aizelin-check peut rejouer" src="docs/img/how-it-works.fr.svg" width="640">
 </p>
 
 L'oracle choisit les décisions et les clauses à apprendre. Le noyau recontrôle chaque proposition : un oracle faux peut empêcher une réponse, pas la fausser.
