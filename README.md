@@ -1,8 +1,58 @@
+<div align="center">
+
 # aizelin-sat
 
 [Français](README.fr.md) · **English**
 
-SAT solver and LRAT certificate checker, verified in Rocq 9.2 (standard library only). Aizelin project 9, independent of the RISC-V stack.
+**A SAT solver whose every SAT or UNSAT answer is proved right in Rocq.**<br/>
+The search is fast and unverified; a proved kernel checks everything it proposes.
+
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+![Rocq: 9.2](https://img.shields.io/badge/Rocq-9.2-c2410c)
+![certificates: LRAT (RUP)](https://img.shields.io/badge/certificates-LRAT%20%28RUP%29-283272)
+
+[At a glance](#at-a-glance) · [How it works](#how-it-works) · [Example](#example) · [Theorems](#what-is-proven) · [Trust](#what-is-trusted) · [Build](#build-and-test) · [Measurements](#measurements) · [Limits](#limits)
+
+</div>
+
+---
+
+## At a glance
+
+| | |
+|---|---|
+| **What it is** | `aizelin-sat`, a SAT solver (CDCL), and `aizelin-check`, an LRAT certificate checker, extracted from Rocq to OCaml |
+| **What is proved** | A SAT answer gives a model of the formula that was read; an UNSAT answer comes with an accepted certificate, so the formula has no solution |
+| **Axioms** | None: `Print Assumptions` reports "Closed under the global context" for the theorems below |
+| **What is trusted** | Rocq and its extraction, OCaml, reading files and printing |
+| **What it is for** | Small instances: it does not compete with industrial solvers |
+
+## How it works
+
+```mermaid
+flowchart LR
+  F[DIMACS file] --> K[Proved kernel<br/>solve_fast]
+  O[OCaml oracle<br/>unverified] -- proposals --> K
+  K -- state --> O
+  K --> S[SAT and a model]
+  K --> U[UNSAT and an LRAT certificate]
+  U --> C[aizelin-check<br/>proved checker]
+```
+
+The oracle picks the decisions and the clauses to learn. The kernel re-checks each proposal: a wrong oracle can prevent an answer, not falsify one.
+
+## Example
+
+Four pigeons in three holes, which has no solution:
+
+```console
+$ aizelin-sat tests/php43.cnf --proof p.lrat
+s UNSATISFIABLE
+$ aizelin-check tests/php43.cnf p.lrat
+s VERIFIED
+```
+
+With the last line of the certificate removed, `aizelin-check` answers `s NOT VERIFIED` and exits with code 1.
 
 ## What is proven
 
@@ -40,7 +90,7 @@ An UNSAT certificate can be checked again on its own with `aizelin-check`.
 
 Linux or WSL, an opam switch with Rocq 9.2 and `ocamlfind`, Python 3. `ROCQ_BIN` points to the directory of `rocq` (default: `~/.opam/riscv-verified/bin`).
 
-```
+```sh
 bash scripts/build.sh          # proofs, log in build/log.txt
 bash scripts/solver-build.sh   # extraction and binaries in build/bin/
 bash scripts/test-solver.sh    # tests; options: --solver fast|core|ref, --small
@@ -65,6 +115,9 @@ Tests inside Rocq (`vm_compute`): `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`
 ## Measurements
 
 Wall-clock seconds (`scripts/bench.sh`), 60 s timeout, a single run per measurement; Ryzen 5 5600G under WSL2 (10 threads). The machine was compiling other things during the run (load 11 to 14 on 10 threads): times are inflated and should be read as orders of magnitude.
+
+<details>
+<summary>Table of the 25 instances</summary>
 
 | Instance | var. / cl. | Answer | `ref` | `core` | `fast` | Proof (steps) | Check |
 |---|---|---|--:|--:|--:|--:|--:|
@@ -98,6 +151,8 @@ Wall-clock seconds (`scripts/bench.sh`), 60 s timeout, a single run per measurem
 
 On the 18 instances run with all three solvers, `ref` times out on 4, `core` on 2, `fast` on none. `fast` times out on `php_10_9` and both `r3_250`, using more than 360 MB of resident memory.
 
+</details>
+
 ## Limits
 
 - No clause deletion (`Del`): the database and the cost of each conflict keep growing, and the proof stays in memory until it is written.
@@ -107,6 +162,14 @@ On the 18 instances run with all three solvers, `ref` times out on 4, `core` on 
 - The oracle sizes its tables by the largest variable number, even if numbering is sparse.
 - The reference CDCL scans every clause with a list assignment: it is only for small instances.
 
-## Licence
+## Contributing, citing
 
-[Apache License 2.0](LICENSE).
+A wrong answer, a certificate accepted by mistake, or a sentence stronger than the proof? Open an [issue](https://github.com/aizelin/aizelin-sat/issues/new/choose), in English or French. To cite this work, use [CITATION.cff](CITATION.cff).
+
+## Related projects
+
+Part of [Aizelin](https://github.com/aizelin/aizelin), a formally verified RISC-V computer, but independent of it: Rocq standard library only.
+
+## License
+
+[Apache License 2.0](LICENSE): free use, commercial included; patent grant included. See [NOTICE](NOTICE).

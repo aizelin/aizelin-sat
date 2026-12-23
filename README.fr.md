@@ -1,8 +1,58 @@
+<div align="center">
+
 # aizelin-sat
 
 **Français** · [English](README.md)
 
-Solveur SAT et vérificateur de certificats LRAT, vérifiés en Rocq 9.2 (bibliothèque standard seule). Projet 9 d'Aizelin, indépendant de la pile RISC-V.
+**Un solveur SAT dont chaque réponse SAT ou UNSAT est prouvée juste en Rocq.**<br/>
+La recherche est rapide et non vérifiée ; un noyau prouvé contrôle tout ce qu'elle propose.
+
+[![Licence : Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
+![Rocq: 9.2](https://img.shields.io/badge/Rocq-9.2-c2410c)
+![certificats: LRAT (RUP)](https://img.shields.io/badge/certificats-LRAT%20%28RUP%29-283272)
+
+[En bref](#en-bref) · [Principe](#principe) · [Exemple](#exemple) · [Théorèmes](#ce-qui-est-prouvé) · [Confiance](#ce-qui-est-de-confiance) · [Compilation](#compiler-et-tester) · [Mesures](#mesures) · [Limites](#limites)
+
+</div>
+
+---
+
+## En bref
+
+| | |
+|---|---|
+| **Ce que c'est** | `aizelin-sat`, un solveur SAT (CDCL), et `aizelin-check`, un vérificateur de certificats LRAT, extraits de Rocq en OCaml |
+| **Ce qui est prouvé** | Une réponse SAT donne un modèle de la formule lue ; une réponse UNSAT vient avec un certificat accepté, donc la formule n'a aucune solution |
+| **Axiomes** | Aucun : `Print Assumptions` répond « Closed under the global context » pour les théorèmes ci-dessous |
+| **Ce qui est de confiance** | Rocq et son extraction, OCaml, la lecture des fichiers et l'affichage |
+| **Pour quoi** | De petites instances : ce n'est pas un concurrent des solveurs industriels |
+
+## Principe
+
+```mermaid
+flowchart LR
+  F[Fichier DIMACS] --> K[Noyau prouvé<br/>solve_fast]
+  O[Oracle OCaml<br/>non vérifié] -- propositions --> K
+  K -- état --> O
+  K --> S[SAT et un modèle]
+  K --> U[UNSAT et un certificat LRAT]
+  U --> C[aizelin-check<br/>vérificateur prouvé]
+```
+
+L'oracle choisit les décisions et les clauses à apprendre. Le noyau recontrôle chaque proposition : un oracle faux peut empêcher une réponse, pas la fausser.
+
+## Exemple
+
+Quatre pigeons dans trois trous, sans solution :
+
+```console
+$ aizelin-sat tests/php43.cnf --proof p.lrat
+s UNSATISFIABLE
+$ aizelin-check tests/php43.cnf p.lrat
+s VERIFIED
+```
+
+Si l'on retire la dernière ligne du certificat, `aizelin-check` répond `s NOT VERIFIED` et sort avec le code 1.
 
 ## Ce qui est prouvé
 
@@ -40,7 +90,7 @@ Un certificat UNSAT se revérifie à part avec `aizelin-check`.
 
 Linux ou WSL, switch opam avec Rocq 9.2 et `ocamlfind`, Python 3. `ROCQ_BIN` indique le répertoire de `rocq` (défaut : `~/.opam/riscv-verified/bin`).
 
-```
+```sh
 bash scripts/build.sh          # preuves, journal dans build/log.txt
 bash scripts/solver-build.sh   # extraction et binaires dans build/bin/
 bash scripts/test-solver.sh    # tests ; options : --solver fast|core|ref, --small
@@ -65,6 +115,9 @@ Tests dans Rocq (`vm_compute`) : `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`,
 ## Mesures
 
 Temps réels en secondes (`scripts/bench.sh`), délai 60 s, un seul essai par mesure ; Ryzen 5 5600G sous WSL2 (10 fils). La machine compilait autre chose pendant la mesure (charge de 11 à 14 sur 10 fils) : les temps sont majorés, à lire comme des ordres de grandeur.
+
+<details>
+<summary>Tableau des 25 instances</summary>
 
 | Instance | var. / cl. | Réponse | `ref` | `core` | `fast` | Preuve (pas) | Vérification |
 |---|---|---|--:|--:|--:|--:|--:|
@@ -98,6 +151,8 @@ Temps réels en secondes (`scripts/bench.sh`), délai 60 s, un seul essai par me
 
 Sur les 18 instances lancées avec les trois solveurs, `ref` dépasse le délai sur 4, `core` sur 2, `fast` sur aucune. `fast` dépasse le délai sur `php_10_9` et les deux `r3_250`, avec plus de 360 Mo de mémoire résidente.
 
+</details>
+
 ## Limites
 
 - Pas de suppression de clauses (`Del`) : la base et le coût de chaque conflit croissent, et la preuve reste en mémoire jusqu'à son écriture.
@@ -107,6 +162,14 @@ Sur les 18 instances lancées avec les trois solveurs, `ref` dépasse le délai 
 - L'oracle alloue ses tables selon le plus grand numéro de variable, même clairsemé.
 - Le CDCL de référence balaie toutes les clauses avec une affectation en liste : il ne sert qu'aux petites instances.
 
+## Contribuer, citer
+
+Une réponse fausse, un certificat accepté à tort, une phrase plus forte que la preuve ? Ouvrez une [issue](https://github.com/aizelin/aizelin-sat/issues/new/choose), en français ou en anglais. Pour citer ce travail : [CITATION.cff](CITATION.cff).
+
+## Projets liés
+
+Fait partie d'[Aizelin](https://github.com/aizelin/aizelin), un ordinateur RISC-V formellement vérifié, mais n'en dépend pas : bibliothèque standard de Rocq seule.
+
 ## Licence
 
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE) : usage libre, y compris commercial ; licence de brevets comprise. Voir [NOTICE](NOTICE).
