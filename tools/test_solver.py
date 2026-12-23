@@ -263,6 +263,11 @@ def reading():
         r = run(solver_cmd(cnf, proof))
         ok = r.returncode == 1 and "s " not in r.stdout and "trop grand" in r.stderr
         result(name, None if ok else f"code {r.returncode} {r.stdout.strip()[:100]} {r.stderr.strip()[:100]}")
+    # dans la plage d'un int, mais trop grande pour les tables du solveur : erreur propre
+    write(cnf, f"p cnf 1 1\n{10 ** 18} 0\n")
+    r = run(solver_cmd(cnf, proof))
+    ok = r.returncode == 1 and "s " not in r.stdout and "Fatal error" not in r.stderr
+    result("variable_table", None if ok else f"code {r.returncode} {r.stderr.strip()[:100]}")
     write(cnf, f"p cnf 1 2\n{big} 0\n-1 0\n")
     r = run([LIAR, "mix", "1", cnf, proof])
     result("variable_enorme_menteur", None if r.returncode == 1 else f"code {r.returncode}")
