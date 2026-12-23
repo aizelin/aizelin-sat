@@ -58,7 +58,6 @@ let guard prog f =
   | Out_of_memory ->
       Printf.eprintf "%s : mémoire insuffisante\n" prog;
       exit 1
-  (* [Invalid_argument] : [Array.make], pour un numéro de variable au-delà des tables d'OCaml. *)
-  | Sys_error m | Invalid_argument m ->
+  | Sys_error m ->
       Printf.eprintf "%s : %s\n" prog m;
       exit 1

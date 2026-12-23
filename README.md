@@ -75,7 +75,7 @@ With the last line of the certificate removed, `aizelin-check` answers `s NOT VE
 
 - The Rocq kernel, extraction (`ExtrOcamlNatInt`: `nat` becomes `int`; `ExtrOcamlString`), the OCaml compiler and runtime.
 - The OCaml code outside the oracle (`solver/main.ml`, `report.ml`, `conv.ml`, `check.ml`): reading files, printing the answer and the model, writing the certificate.
-- `parse_dimacs`, extracted from Rocq, defines the formula that is read. The theorems are about it; no specification of the DIMACS format is proven. CR and LF both end a line; `c` lines are comments. The file is rejected unless it has exactly one `p cnf N M` line (N, M natural numbers), before any clause, and exactly M clauses; a variable above N is accepted. The trailer of SATLIB instances is ignored: a `%` line followed only by blank or `0` lines; anything else after `%` makes the file rejected. LRAT needs no header, and its `p` lines are ignored. An integer that does not fit an OCaml `int` is refused by `aizelin-sat`.
+- `parse_dimacs`, extracted from Rocq, defines the formula that is read. The theorems are about it; no specification of the DIMACS format is proven. CR and LF both end a line; `c` lines are comments. The file is rejected unless it has exactly one `p cnf N M` line (N, M natural numbers), before any clause, and exactly M clauses; a variable above N is accepted. The trailer of SATLIB instances is ignored: a `%` line followed only by blank or `0` lines; anything else after `%` makes the file rejected. LRAT needs no header, and its `p` lines are ignored. `aizelin-sat` refuses a variable number, or an N, above 100,000,000.
 
 An UNSAT certificate can be checked again on its own with `aizelin-check`.
 

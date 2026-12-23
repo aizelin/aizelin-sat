@@ -250,7 +250,7 @@ def reading():
         expect_code(name, solver_cmd(cnf, proof), (1,))
         expect_code(name + "_check", [CHECK, cnf, good], (2,))
 
-    # entiers hors de la plage d'un int OCaml : refus, jamais de modèle
+    # entiers hors de la plage d'un int OCaml ou variables au-delà du maximum : refus, jamais de modèle
     big = 9223372036854775809
     for name, text in [
         ("variable_enorme", f"p cnf {big} 2\n{big} 0\n-1 0\n"),
@@ -258,16 +258,14 @@ def reading():
         ("litteral_enorme", f"p cnf 1 2\n-{big} 0\n-1 0\n"),
         ("entete_enorme", f"p cnf {big} 1\n1 0\n"),
         ("max_int_plus_un", f"p cnf 1 2\n{2 ** 62} 0\n-1 0\n"),
+        ("max_int", f"p cnf 1 1\n{2 ** 62 - 1} 0\n"),
+        ("variable_au_dela_du_maximum", "p cnf 1 1\n100000001 0\n"),
+        ("entete_au_dela_du_maximum", "p cnf 100000001 1\n1 0\n"),
     ]:
         write(cnf, text)
         r = run(solver_cmd(cnf, proof))
         ok = r.returncode == 1 and "s " not in r.stdout and "trop grand" in r.stderr
         result(name, None if ok else f"code {r.returncode} {r.stdout.strip()[:100]} {r.stderr.strip()[:100]}")
-    # dans la plage d'un int, mais trop grande pour les tables du solveur : erreur propre
-    write(cnf, f"p cnf 1 1\n{10 ** 18} 0\n")
-    r = run(solver_cmd(cnf, proof))
-    ok = r.returncode == 1 and "s " not in r.stdout and "Fatal error" not in r.stderr
-    result("variable_table", None if ok else f"code {r.returncode} {r.stderr.strip()[:100]}")
     write(cnf, f"p cnf 1 2\n{big} 0\n-1 0\n")
     r = run([LIAR, "mix", "1", cnf, proof])
     result("variable_enorme_menteur", None if r.returncode == 1 else f"code {r.returncode}")

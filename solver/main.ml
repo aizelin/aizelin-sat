@@ -7,6 +7,9 @@ open Sat_core
 
 type kind = Fast | Core | Ref
 
+(* Plus grand numéro de variable accepté, en-tête compris : les tables et le modèle affiché ont cette taille. *)
+let max_nvars = 100_000_000
+
 let usage () =
   prerr_endline "usage : aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]";
   exit 1
@@ -29,13 +32,19 @@ let run cnf_path proof_path kind stats =
     match parse_dimacs text with
     | Some f -> f
     | None ->
-        Printf.eprintf "aizelin-sat : DIMACS illisible : %s\n" cnf_path;
+        Printf.eprintf
+          "aizelin-sat : DIMACS illisible : %s\n\
+           attendu : une seule ligne « p cnf N M », puis exactement M clauses, chacune terminée par 0\n" cnf_path;
         exit 1
   in
   (* Nombre de variables : en-tête et plus grande variable des clauses. Calculé avant la recherche : un entier
      trop grand pour un int est refusé ici. *)
   let header = match dimacs_header text with Some (n, _) -> Conv.int_of_z n | None -> 0 in
   let nvars = max header (Report.max_var f) in
+  if nvars > max_nvars then begin
+    Printf.eprintf "aizelin-sat : numéro de variable trop grand : %d (maximum %d)\n" nvars max_nvars;
+    exit 1
+  end;
   let result, counters = solve kind f in
   if stats then List.iter (fun (k, n) -> Printf.printf "c %s %d\n" k n) counters;
   match result with
