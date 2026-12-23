@@ -854,3 +854,4 @@ Qed.
 Print Assumptions solve_fast_unsat_sound.
 Print Assumptions solve_fast_sat_sound.
 Print Assumptions solve_fast_complete.
+Print Assumptions lrat_check_fast_eq.
