@@ -1,50 +1,50 @@
 # aizelin-sat
 
-**Français** · [English](README.en.md)
+[Français](README.fr.md) · **English**
 
-Solveur SAT et vérificateur de certificats LRAT, vérifiés en Rocq 9.2 (bibliothèque standard seule). Projet 9 d'Aizelin, indépendant de la pile RISC-V.
+SAT solver and LRAT certificate checker, verified in Rocq 9.2 (standard library only). Aizelin project 9, independent of the RISC-V stack.
 
-## Ce qui est prouvé
+## What is proven
 
-`aizelin-sat` exécute `solve_fast` (`spec/Fast.v`), extrait en OCaml. La recherche est menée par un oracle OCaml non vérifié ; le noyau contrôle chacune de ses propositions. Pour **tout** oracle :
+`aizelin-sat` runs `solve_fast` (`spec/Fast.v`), extracted to OCaml. The search is driven by an unverified OCaml oracle; the kernel checks each of its proposals. For **every** oracle:
 
-| Théorème | Énoncé |
+| Theorem | Statement |
 |---|---|
-| `solve_fast_unsat_sound` | une réponse `Unsat p` implique `lrat_check f p = true` |
-| `solve_fast_sat_sound` | une réponse `Sat v` implique `sat_cnf v f` |
-| `solve_fast_complete` | sans littéral 0 et avec un carburant d'au moins (R+1)·`cdcl_bound f`, la réponse n'est jamais `Unknown` |
+| `solve_fast_unsat_sound` | an answer `Unsat p` implies `lrat_check f p = true` |
+| `solve_fast_sat_sound` | an answer `Sat v` implies `sat_cnf v f` |
+| `solve_fast_complete` | with no literal 0 and fuel at least (R+1)·`cdcl_bound f`, the answer is never `Unknown` |
 
-`R` est le budget de redémarrages et `cdcl_bound f` = 2^(N+2), N étant le nombre de variables.
+`R` is the restart budget and `cdcl_bound f` = 2^(N+2), where N is the number of variables.
 
-| Autres théorèmes | Énoncé |
+| Other theorems | Statement |
 |---|---|
-| `lrat_check_sound` | `lrat_check f p = true -> unsat f` : aucune valuation ne satisfait `f` |
-| `lrat_check_fast_eq` | le vérificateur exécuté par `aizelin-check` répond comme `lrat_check` |
-| `check_strings_sound` | la même garantie à partir des textes DIMACS et LRAT |
-| `solve_cdcl_unsat_sound`, `solve_cdcl_sat_sound`, `solve_cdcl_complete` | le CDCL de référence (`--solver ref`) |
-| `solve_unsat_sound`, `solve_sat_sound` | un DPLL (`spec/Dpll.v`), hors des binaires |
+| `lrat_check_sound` | `lrat_check f p = true -> unsat f`: no valuation satisfies `f` |
+| `lrat_check_fast_eq` | the checker run by `aizelin-check` answers like `lrat_check` |
+| `check_strings_sound` | the same guarantee from the DIMACS and LRAT texts |
+| `solve_cdcl_unsat_sound`, `solve_cdcl_sat_sound`, `solve_cdcl_complete` | the reference CDCL (`--solver ref`) |
+| `solve_unsat_sound`, `solve_sat_sound` | a DPLL (`spec/Dpll.v`), not part of the binaries |
 
-`Print Assumptions` rend « Closed under the global context » pour ces théorèmes : aucun axiome.
+`Print Assumptions` reports "Closed under the global context" for these theorems: no axiom.
 
-## Ce qui est de confiance
+## What is trusted
 
-- Le noyau de Rocq, l'extraction (`ExtrOcamlNatInt` : `nat` devient `int` ; `ExtrOcamlString`), le compilateur et le runtime OCaml.
-- Le code OCaml hors oracle (`solver/main.ml`, `report.ml`, `conv.ml`, `check.ml`) : lecture des fichiers, affichage de la réponse et du modèle, écriture du certificat.
-- `parse_dimacs`, extrait de Rocq, définit la formule lue. Les théorèmes portent sur elle ; aucune spécification du format DIMACS n'est prouvée. Les lignes `c` et `p` sont ignorées, ainsi que la fin des instances SATLIB : une ligne `%` suivie seulement de lignes vides ou `0`. Tout autre contenu après `%` fait refuser le fichier.
+- The Rocq kernel, extraction (`ExtrOcamlNatInt`: `nat` becomes `int`; `ExtrOcamlString`), the OCaml compiler and runtime.
+- The OCaml code outside the oracle (`solver/main.ml`, `report.ml`, `conv.ml`, `check.ml`): reading files, printing the answer and the model, writing the certificate.
+- `parse_dimacs`, extracted from Rocq, defines the formula that is read. The theorems are about it; no specification of the DIMACS format is proven. `c` and `p` lines are ignored, as is the trailer of SATLIB instances: a `%` line followed only by blank or `0` lines. Anything else after `%` makes the file rejected.
 
-Un certificat UNSAT se revérifie à part avec `aizelin-check`.
+An UNSAT certificate can be checked again on its own with `aizelin-check`.
 
-**L'oracle** (`solver/oracle.ml`, `solver/adapter.ml`) ne peut pas fausser une réponse : les clauses apprises passent par le vérificateur RUP, les propagations, décisions et retours sont recontrôlés, un modèle est évalué sur la formule. Il peut en revanche ralentir (une proposition refusée coûte un pas de repli, par balayage des clauses ; au plus 2^30 redémarrages à vide), épuiser la mémoire, boucler ou lever une exception : on n'a alors pas de réponse. Les théorèmes portent sur des oracles purs ; l'oracle OCaml modifie son état en place, mais le noyau ne fait que lui repasser cet état et ne lit que ses réponses.
+**The oracle** (`solver/oracle.ml`, `solver/adapter.ml`) cannot make an answer wrong: learned clauses go through the RUP checker, propagations, decisions and backjumps are re-checked, a model is evaluated on the formula. It can still slow the solver down (a rejected proposal costs one fallback step, a scan of the clauses; at most 2^30 useless restarts), exhaust memory, loop or raise an exception, in which case there is no answer. The theorems are about pure oracles; the OCaml oracle updates its state in place, but the kernel only hands that state back to it and reads nothing but its answers.
 
-## Compiler et tester
+## Build and test
 
-Linux ou WSL, switch opam avec Rocq 9.2 et `ocamlfind`, Python 3. `ROCQ_BIN` indique le répertoire de `rocq` (défaut : `~/.opam/riscv-verified/bin`).
+Linux or WSL, an opam switch with Rocq 9.2 and `ocamlfind`, Python 3. `ROCQ_BIN` points to the directory of `rocq` (default: `~/.opam/riscv-verified/bin`).
 
 ```
-bash scripts/build.sh          # preuves, journal dans build/log.txt
-bash scripts/solver-build.sh   # extraction et binaires dans build/bin/
-bash scripts/test-solver.sh    # tests ; options : --solver fast|core|ref, --small
-bash scripts/bench.sh          # mesures dans build/bench/
+bash scripts/build.sh          # proofs, log in build/log.txt
+bash scripts/solver-build.sh   # extraction and binaries in build/bin/
+bash scripts/test-solver.sh    # tests; options: --solver fast|core|ref, --small
+bash scripts/bench.sh          # measurements in build/bench/
 ```
 
 ```
@@ -52,60 +52,60 @@ aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]
 aizelin-check FILE.cnf FILE.lrat
 ```
 
-Codes de `aizelin-sat` : 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 erreur. Les analyseurs étant récursifs, les binaires relèvent eux-mêmes leur limite de pile au lancement (illimitée, sinon la limite dure ; par `/bin/sh`).
+`aizelin-sat` exit codes: 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 error. The parsers being recursive, the binaries raise their own stack limit at startup (unlimited, else the hard limit; through `/bin/sh`).
 
-- `fast` (défaut) : oracle à deux littéraux surveillés, VSIDS, 1-UIP, redémarrages de Luby.
-- `core` : le noyau sans oracle, chaque pas balaie les clauses.
-- `ref` : `solve_cdcl`, le CDCL entièrement écrit en Rocq.
+- `fast` (default): oracle with two watched literals, VSIDS, 1-UIP, Luby restarts.
+- `core`: the kernel without an oracle, each step scans the clauses.
+- `ref`: `solve_cdcl`, the CDCL written entirely in Rocq.
 
-Les tests comparent les réponses à une force brute, font revérifier chaque certificat UNSAT par `aizelin-check` et évaluent chaque modèle. `aizelin-liar` (test seulement) oppose au noyau des oracles menteurs : clauses apprises toutes faussées, réponses de toute nature faussées, deux réponses sur trois annonçant la clause vide ; les réponses doivent rester celles de la force brute et des refus doivent être comptés.
+The tests compare answers with brute force, have every UNSAT certificate re-checked by `aizelin-check` and evaluate every model. `aizelin-liar` (test only) runs the kernel against lying oracles: every learned clause falsified, answers of any kind falsified, two answers out of three claiming the empty clause; the answers must still match brute force and rejections must be counted.
 
-Tests dans Rocq (`vm_compute`) : `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v`. Les instances de `tests/` viennent de `python3 tools/gen_lrat.py`.
+Tests inside Rocq (`vm_compute`): `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v`. The instances in `tests/` come from `python3 tools/gen_lrat.py`.
 
-## Mesures
+## Measurements
 
-Temps réels en secondes (`scripts/bench.sh`), délai 60 s, un seul essai par mesure ; Ryzen 5 5600G sous WSL2 (10 fils). La machine compilait autre chose pendant la mesure (charge de 11 à 14 sur 10 fils) : les temps sont majorés, à lire comme des ordres de grandeur.
+Wall-clock seconds (`scripts/bench.sh`), 60 s timeout, a single run per measurement; Ryzen 5 5600G under WSL2 (10 threads). The machine was compiling other things during the run (load 11 to 14 on 10 threads): times are inflated and should be read as orders of magnitude.
 
-| Instance | var. / cl. | Réponse | `ref` | `core` | `fast` | Preuve (pas) | Vérification |
+| Instance | var. / cl. | Answer | `ref` | `core` | `fast` | Proof (steps) | Check |
 |---|---|---|--:|--:|--:|--:|--:|
-| `php_6_5` | 30 / 81 | UNSAT | 0,13 | 0,03 | 0,01 | 145 | 0,01 |
-| `php_7_6` | 42 / 133 | UNSAT | 3,38 | 0,59 | 0,07 | 761 | 0,12 |
-| `php_8_7` | 56 / 204 | UNSAT | > 60 | 42,6 | 0,89 | 3 611 | 0,95 |
-| `php_9_8` | 72 / 297 | UNSAT | > 60 | > 60 | 9,83 | 18 953 | 7,60 |
+| `php_6_5` | 30 / 81 | UNSAT | 0.13 | 0.03 | 0.01 | 145 | 0.01 |
+| `php_7_6` | 42 / 133 | UNSAT | 3.38 | 0.59 | 0.07 | 761 | 0.12 |
+| `php_8_7` | 56 / 204 | UNSAT | > 60 | 42.6 | 0.89 | 3,611 | 0.95 |
+| `php_9_8` | 72 / 297 | UNSAT | > 60 | > 60 | 9.83 | 18,953 | 7.60 |
 | `php_10_9` | 90 / 415 | — | · | · | > 60 |  |  |
-| `r3_50_1` | 50 / 213 | UNSAT | 0,34 | 0,05 | 0,01 | 72 | 0,02 |
-| `r3_50_2` | 50 / 213 | SAT | 0,30 | 0,05 | 0,01 |  |  |
-| `r3_50_3` | 50 / 213 | SAT | 0,02 | 0,01 | 0,01 |  |  |
-| `r3_75_1` | 75 / 320 | SAT | 4,69 | 0,63 | 0,03 |  |  |
-| `r3_75_2` | 75 / 320 | SAT | 2,25 | 0,25 | 0,03 |  |  |
-| `r3_75_3` | 75 / 320 | SAT | 1,25 | 0,14 | 0,02 |  |  |
-| `r3_90_1` | 90 / 383 | UNSAT | > 60 | 12,7 | 0,06 | 211 | 0,06 |
-| `r3_100_1` | 100 / 426 | SAT | 40,1 | 4,00 | 0,06 |  |  |
-| `r3_100_2` | 100 / 426 | SAT | 6,36 | 1,18 | 0,02 |  |  |
-| `r3_125_1` | 125 / 532 | SAT | 8,53 | 0,98 | 0,09 |  |  |
-| `r3_150_1` | 150 / 639 | UNSAT | > 60 | > 60 | 0,46 | 2 324 | 0,77 |
-| `r3_175_1` | 175 / 746 | UNSAT | · | · | 1,48 | 4 206 | 1,06 |
-| `r3_200_1` | 200 / 852 | UNSAT | · | · | 6,88 | 14 147 | 2,86 |
-| `r3_200_2` | 200 / 852 | UNSAT | · | · | 25,0 | 22 460 | 16,4 |
-| `r3_225_1` | 225 / 958 | UNSAT | · | · | 15,1 | 22 678 | 10,8 |
+| `r3_50_1` | 50 / 213 | UNSAT | 0.34 | 0.05 | 0.01 | 72 | 0.02 |
+| `r3_50_2` | 50 / 213 | SAT | 0.30 | 0.05 | 0.01 |  |  |
+| `r3_50_3` | 50 / 213 | SAT | 0.02 | 0.01 | 0.01 |  |  |
+| `r3_75_1` | 75 / 320 | SAT | 4.69 | 0.63 | 0.03 |  |  |
+| `r3_75_2` | 75 / 320 | SAT | 2.25 | 0.25 | 0.03 |  |  |
+| `r3_75_3` | 75 / 320 | SAT | 1.25 | 0.14 | 0.02 |  |  |
+| `r3_90_1` | 90 / 383 | UNSAT | > 60 | 12.7 | 0.06 | 211 | 0.06 |
+| `r3_100_1` | 100 / 426 | SAT | 40.1 | 4.00 | 0.06 |  |  |
+| `r3_100_2` | 100 / 426 | SAT | 6.36 | 1.18 | 0.02 |  |  |
+| `r3_125_1` | 125 / 532 | SAT | 8.53 | 0.98 | 0.09 |  |  |
+| `r3_150_1` | 150 / 639 | UNSAT | > 60 | > 60 | 0.46 | 2,324 | 0.77 |
+| `r3_175_1` | 175 / 746 | UNSAT | · | · | 1.48 | 4,206 | 1.06 |
+| `r3_200_1` | 200 / 852 | UNSAT | · | · | 6.88 | 14,147 | 2.86 |
+| `r3_200_2` | 200 / 852 | UNSAT | · | · | 25.0 | 22,460 | 16.4 |
+| `r3_225_1` | 225 / 958 | UNSAT | · | · | 15.1 | 22,678 | 10.8 |
 | `r3_250_1` | 250 / 1065 | — | · | · | > 60 |  |  |
 | `r3_250_2` | 250 / 1065 | — | · | · | > 60 |  |  |
-| `sat_250_1` | 250 / 750 | SAT | 1,73 | 0,20 | 0,05 |  |  |
-| `sat_500_1` | 500 / 1250 | SAT | 4,85 | 0,16 | 0,06 |  |  |
-| `sat_1000_1` | 1000 / 2000 | SAT | 19,7 | 1,10 | 0,25 |  |  |
+| `sat_250_1` | 250 / 750 | SAT | 1.73 | 0.20 | 0.05 |  |  |
+| `sat_500_1` | 500 / 1250 | SAT | 4.85 | 0.16 | 0.06 |  |  |
+| `sat_1000_1` | 1000 / 2000 | SAT | 19.7 | 1.10 | 0.25 |  |  |
 
-« Preuve » et « Vérification » concernent `fast` : longueur du certificat et temps d'`aizelin-check`. `·` : non lancé. `php_M_N` : M pigeons dans N trous ; `r3_N_g` : 3-SAT aléatoire à N variables (ratio 4,26) ; `sat_N_g` : 3-SAT aléatoire peu contraint.
+"Proof" and "Check" are for `fast`: certificate length and `aizelin-check` time. `·`: not run. `php_M_N`: M pigeons in N holes; `r3_N_s`: random 3-SAT with N variables (ratio 4.26); `sat_N_s`: under-constrained random 3-SAT.
 
-Sur les 18 instances lancées avec les trois solveurs, `ref` dépasse le délai sur 4, `core` sur 2, `fast` sur aucune. `fast` dépasse le délai sur `php_10_9` et les deux `r3_250`, avec plus de 360 Mo de mémoire résidente.
+On the 18 instances run with all three solvers, `ref` times out on 4, `core` on 2, `fast` on none. `fast` times out on `php_10_9` and both `r3_250`, using more than 360 MB of resident memory.
 
-## Limites
+## Limits
 
-- Pas de suppression de clauses (`Del`) : la base et le coût de chaque conflit croissent, et la preuve reste en mémoire jusqu'à son écriture.
-- Certificats **RUP** seulement : pas de RAT, donc ni DRAT complet ni prétraitement fondé sur RAT.
-- Pas de prétraitement ni de simplification.
-- `aizelin-check` demande les indices dans l'ordre d'utilisation, le dernier désignant la clause falsifiée ; une clause « unitaire » avec un littéral en double est refusée.
-- L'oracle alloue ses tables selon le plus grand numéro de variable, même clairsemé.
-- Le CDCL de référence balaie toutes les clauses avec une affectation en liste : il ne sert qu'aux petites instances.
+- No clause deletion (`Del`): the database and the cost of each conflict keep growing, and the proof stays in memory until it is written.
+- **RUP** certificates only: no RAT, hence neither full DRAT nor RAT-based preprocessing.
+- No preprocessing or simplification.
+- `aizelin-check` needs the hints in order of use, the last one naming the falsified clause; a "unit" clause with a repeated literal is rejected.
+- The oracle sizes its tables by the largest variable number, even if numbering is sparse.
+- The reference CDCL scans every clause with a list assignment: it is only for small instances.
 
 ## Licence
 
