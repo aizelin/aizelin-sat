@@ -189,7 +189,7 @@ def header():
         ("clause_vide_seule", "p cnf 0 1\n0\n", 20, 0),
         ("entete_petit", "c commentaire\np cnf 1 2\n1 5 0\n-5 0\n", 10, 5),
         ("entete_grand", "p cnf 8 1\n-2 0\n", 10, 8),
-        ("sans_entete", "1 2 0\n-1 0\n-2 0\n", 20, 0),
+        ("sans_variable_neuve", "p cnf 2 3\n1 2 0\n-1 0\n-2 0\n", 20, 0),
     ]:
         cnf = os.path.join(INST, f"{name}.cnf")
         proof = os.path.join(INST, f"{name}.lrat")
@@ -202,6 +202,69 @@ def header():
         else:
             toks = [int(t) for l in r.stdout.splitlines() if l.startswith("v ") for t in l[2:].split()]
             result(name, None if len(toks) == width + 1 else f"ligne v : {toks}")
+
+
+def reading():
+    """Lecture DIMACS : fins de ligne CR et CRLF, en-tête obligatoire et exact, entiers trop grands pour OCaml."""
+    cnf = os.path.join(INST, "lecture.cnf")
+    proof = os.path.join(INST, "lecture.lrat")
+    unsat = ["p cnf 1 2", "1 0", "-1 0"]
+    for name, sep, lines in [
+        ("cr_seul", "\r", unsat),
+        ("crlf", "\r\n", unsat),
+        ("cr_satlib", "\r", unsat + ["%", "0", ""]),
+        ("crlf_satlib", "\r\n", unsat + ["%", "0", ""]),
+    ]:
+        write(cnf, sep.join(lines) + sep)
+        if os.path.exists(proof):
+            os.remove(proof)
+        expect_code(name, solver_cmd(cnf, proof), (20,))
+        expect_code(name + "_check", [CHECK, cnf, proof], (0,))
+        if os.path.exists(proof):
+            text = open(proof).read()
+            write(proof, text.replace("\n", sep))
+            expect_code(name + "_check_lrat", [CHECK, cnf, proof], (0,))
+    # commentaire en tête d'un fichier CR : la largeur du modèle vient de l'en-tête
+    write(cnf, "c x\rp cnf 8 1\r-2 0\r")
+    r = run(solver_cmd(cnf, proof))
+    toks = [t for l in r.stdout.splitlines() if l.startswith("v ") for t in l[2:].split()]
+    result("cr_entete", None if r.returncode == 10 and len(toks) == 9 else f"code {r.returncode}, ligne v {toks}")
+
+    good = os.path.join(INST, "lecture_bon.lrat")
+    write(good, "3 0 1 2 0\n")
+    for name, text in [
+        ("fichier_vide", ""),
+        ("commentaires_seuls", "c rien\n"),
+        ("sans_entete", "1 0\n-1 0\n"),
+        ("tronque", "p cnf 1 2\n1 0\n"),
+        ("trop_de_clauses", "p cnf 1 1\n1 0\n-1 0\n"),
+        ("deux_entetes", "p cnf 1 2\n1 0\np cnf 1 2\n-1 0\n"),
+        ("entete_apres_clause", "1 0\np cnf 1 2\n-1 0\n"),
+        ("entete_negatif", "p cnf -1 2\n1 0\n-1 0\n"),
+        ("entete_court", "p cnf 1\n1 0\n-1 0\n"),
+        ("entete_long", "p cnf 1 2 3\n1 0\n-1 0\n"),
+        ("entete_dnf", "p dnf 1 2\n1 0\n-1 0\n"),
+    ]:
+        write(cnf, text)
+        expect_code(name, solver_cmd(cnf, proof), (1,))
+        expect_code(name + "_check", [CHECK, cnf, good], (2,))
+
+    # entiers hors de la plage d'un int OCaml : refus, jamais de modèle
+    big = 9223372036854775809
+    for name, text in [
+        ("variable_enorme", f"p cnf {big} 2\n{big} 0\n-1 0\n"),
+        ("variable_enorme_petit_entete", f"p cnf 1 2\n{big} 0\n-1 0\n"),
+        ("litteral_enorme", f"p cnf 1 2\n-{big} 0\n-1 0\n"),
+        ("entete_enorme", f"p cnf {big} 1\n1 0\n"),
+        ("max_int_plus_un", f"p cnf 1 2\n{2 ** 62} 0\n-1 0\n"),
+    ]:
+        write(cnf, text)
+        r = run(solver_cmd(cnf, proof))
+        ok = r.returncode == 1 and "s " not in r.stdout and "trop grand" in r.stderr
+        result(name, None if ok else f"code {r.returncode} {r.stdout.strip()[:100]} {r.stderr.strip()[:100]}")
+    write(cnf, f"p cnf 1 2\n{big} 0\n-1 0\n")
+    r = run([LIAR, "mix", "1", cnf, proof])
+    result("variable_enorme_menteur", None if r.returncode == 1 else f"code {r.returncode}")
 
 
 def expect_code(name, cmd, codes):
@@ -324,6 +387,7 @@ def main():
 
     rejections()
     header()
+    reading()
     big_and_satlib()
     if SOLVER_KIND == "fast":
         liars()

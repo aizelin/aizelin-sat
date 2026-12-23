@@ -1,11 +1,17 @@
 (* Conversions entre types OCaml et types extraits, lecture des fichiers. Code non vérifié. *)
 open Sat_core
 
-(* [positive] et [z] de Rocq vers [int] (les valeurs viennent de fichiers : elles tiennent dans un int). *)
+(* [positive] et [z] de Rocq vers [int]. Les valeurs viennent de fichiers : hors de la plage d'un int, refus. *)
+exception Too_big
+
 let rec int_of_pos = function
   | XH -> 1
-  | XO p -> 2 * int_of_pos p
-  | XI p -> 2 * int_of_pos p + 1
+  | XO p -> double p
+  | XI p -> double p + 1
+(* [max_int] est impair : [2n] et [2n + 1] tiennent si et seulement si [n <= max_int / 2]. *)
+and double p =
+  let n = int_of_pos p in
+  if n > max_int / 2 then raise Too_big else 2 * n
 
 let int_of_z = function
   | Z0 -> 0
@@ -43,6 +49,9 @@ let grow_stack () =
 
 let guard prog f =
   try f () with
+  | Too_big ->
+      Printf.eprintf "%s : entier trop grand (maximum %d)\n" prog max_int;
+      exit 1
   | Stack_overflow ->
       Printf.eprintf "%s : pile insuffisante (relever la limite dure : ulimit -s)\n" prog;
       exit 1

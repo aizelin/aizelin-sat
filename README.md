@@ -64,7 +64,8 @@ With the last line of the certificate removed, `aizelin-check` answers `s NOT VE
 |---|---|
 | `lrat_check_sound` | `lrat_check f p = true -> unsat f`: no valuation satisfies `f` |
 | `lrat_check_fast_eq` | the checker run by `aizelin-check` answers like `lrat_check` |
-| `check_strings_sound` | the same guarantee from the DIMACS and LRAT texts |
+| `check_strings_sound` | if the check of the two texts succeeds, the formula read by `parse_dimacs` is unsatisfiable (nothing about the format) |
+| `parse_dimacs_count` | a formula read from a text has exactly the M clauses announced by `p cnf N M` |
 | `solve_cdcl_unsat_sound`, `solve_cdcl_sat_sound`, `solve_cdcl_complete` | the reference CDCL (`--solver ref`) |
 | `solve_unsat_sound`, `solve_sat_sound` | a DPLL (`spec/Dpll.v`), not part of the binaries |
 
@@ -74,7 +75,7 @@ With the last line of the certificate removed, `aizelin-check` answers `s NOT VE
 
 - The Rocq kernel, extraction (`ExtrOcamlNatInt`: `nat` becomes `int`; `ExtrOcamlString`), the OCaml compiler and runtime.
 - The OCaml code outside the oracle (`solver/main.ml`, `report.ml`, `conv.ml`, `check.ml`): reading files, printing the answer and the model, writing the certificate.
-- `parse_dimacs`, extracted from Rocq, defines the formula that is read. The theorems are about it; no specification of the DIMACS format is proven. `c` and `p` lines are ignored, as is the trailer of SATLIB instances: a `%` line followed only by blank or `0` lines. Anything else after `%` makes the file rejected.
+- `parse_dimacs`, extracted from Rocq, defines the formula that is read. The theorems are about it; no specification of the DIMACS format is proven. CR and LF both end a line; `c` lines are comments. The file is rejected unless it has exactly one `p cnf N M` line (N, M natural numbers), before any clause, and exactly M clauses; a variable above N is accepted. The trailer of SATLIB instances is ignored: a `%` line followed only by blank or `0` lines; anything else after `%` makes the file rejected. LRAT needs no header, and its `p` lines are ignored. An integer that does not fit an OCaml `int` is refused by `aizelin-sat`.
 
 An UNSAT certificate can be checked again on its own with `aizelin-check`.
 

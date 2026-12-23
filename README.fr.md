@@ -64,7 +64,8 @@ Si l'on retire la dernière ligne du certificat, `aizelin-check` répond `s NOT 
 |---|---|
 | `lrat_check_sound` | `lrat_check f p = true -> unsat f` : aucune valuation ne satisfait `f` |
 | `lrat_check_fast_eq` | le vérificateur exécuté par `aizelin-check` répond comme `lrat_check` |
-| `check_strings_sound` | la même garantie à partir des textes DIMACS et LRAT |
+| `check_strings_sound` | si le contrôle des deux textes réussit, la formule lue par `parse_dimacs` est insatisfiable (rien sur le format) |
+| `parse_dimacs_count` | une formule lue dans un texte a exactement les M clauses annoncées par `p cnf N M` |
 | `solve_cdcl_unsat_sound`, `solve_cdcl_sat_sound`, `solve_cdcl_complete` | le CDCL de référence (`--solver ref`) |
 | `solve_unsat_sound`, `solve_sat_sound` | un DPLL (`spec/Dpll.v`), hors des binaires |
 
@@ -74,7 +75,7 @@ Si l'on retire la dernière ligne du certificat, `aizelin-check` répond `s NOT 
 
 - Le noyau de Rocq, l'extraction (`ExtrOcamlNatInt` : `nat` devient `int` ; `ExtrOcamlString`), le compilateur et le runtime OCaml.
 - Le code OCaml hors oracle (`solver/main.ml`, `report.ml`, `conv.ml`, `check.ml`) : lecture des fichiers, affichage de la réponse et du modèle, écriture du certificat.
-- `parse_dimacs`, extrait de Rocq, définit la formule lue. Les théorèmes portent sur elle ; aucune spécification du format DIMACS n'est prouvée. Les lignes `c` et `p` sont ignorées, ainsi que la fin des instances SATLIB : une ligne `%` suivie seulement de lignes vides ou `0`. Tout autre contenu après `%` fait refuser le fichier.
+- `parse_dimacs`, extrait de Rocq, définit la formule lue. Les théorèmes portent sur elle ; aucune spécification du format DIMACS n'est prouvée. CR et LF terminent une ligne ; les lignes `c` sont des commentaires. Le fichier est refusé s'il n'a pas exactement une ligne `p cnf N M` (N, M entiers naturels), avant toute clause, et exactement M clauses ; une variable au-delà de N est acceptée. La fin des instances SATLIB est ignorée : une ligne `%` suivie seulement de lignes vides ou `0` ; tout autre contenu après `%` fait refuser le fichier. LRAT n'exige pas d'en-tête, et ses lignes `p` sont ignorées. Un entier qui ne tient pas dans un `int` OCaml est refusé par `aizelin-sat`.
 
 Un certificat UNSAT se revérifie à part avec `aizelin-check`.
 

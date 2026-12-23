@@ -11,18 +11,6 @@ let usage () =
   prerr_endline "usage : aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]";
   exit 1
 
-(* Nombre de variables : en-tête [p cnf N M] et plus grande variable des clauses. *)
-let header_vars text =
-  let n = ref 0 in
-  List.iter
-    (fun line ->
-      match String.split_on_char ' ' (String.map (fun c -> if c = '\t' || c = '\r' then ' ' else c) line)
-            |> List.filter (( <> ) "") with
-      | "p" :: "cnf" :: v :: _ -> (match int_of_string_opt v with Some v -> n := v | None -> ())
-      | _ -> ())
-    (String.split_on_char '\n' text);
-  !n
-
 (* Le résultat et les compteurs de l'oracle. *)
 let solve kind f =
   match kind with
@@ -36,14 +24,18 @@ let solve kind f =
       (r, Oracle.stats o)
 
 let run cnf_path proof_path kind stats =
-  let text = Conv.read_file cnf_path in
+  let text = Conv.chars_of_string (Conv.read_file cnf_path) in
   let f =
-    match parse_dimacs (Conv.chars_of_string text) with
+    match parse_dimacs text with
     | Some f -> f
     | None ->
         Printf.eprintf "aizelin-sat : DIMACS illisible : %s\n" cnf_path;
         exit 1
   in
+  (* Nombre de variables : en-tête et plus grande variable des clauses. Calculé avant la recherche : un entier
+     trop grand pour un int est refusé ici. *)
+  let header = match dimacs_header text with Some (n, _) -> Conv.int_of_z n | None -> 0 in
+  let nvars = max header (Report.max_var f) in
   let result, counters = solve kind f in
   if stats then List.iter (fun (k, n) -> Printf.printf "c %s %d\n" k n) counters;
   match result with
@@ -54,7 +46,7 @@ let run cnf_path proof_path kind stats =
       exit 20
   | Sat v ->
       print_endline "s SATISFIABLE";
-      Report.print_model v (max (header_vars text) (Report.max_var f));
+      Report.print_model v nvars;
       exit 10
   | Unknown ->
       print_endline "s UNKNOWN";

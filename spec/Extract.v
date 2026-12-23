@@ -6,4 +6,4 @@ From Stdlib Require Import Extraction ExtrOcamlBasic ExtrOcamlNatInt ExtrOcamlSt
 From AizelinSAT Require Import Lrat Dimacs Cdcl Fast.
 
 Set Extraction Output Directory "build/extract".
-Extraction "sat_core.ml" solve_cdcl solve_fast lrat_check_fast parse_dimacs parse_lrat.
+Extraction "sat_core.ml" solve_cdcl solve_fast lrat_check_fast parse_dimacs dimacs_header parse_lrat.
