@@ -29,15 +29,12 @@ The search is fast and unverified; a proved kernel checks everything it proposes
 
 ## How it works
 
-```mermaid
-flowchart LR
-  F[DIMACS file] --> K[Proved kernel<br/>solve_fast]
-  O[OCaml oracle<br/>unverified] -- proposals --> K
-  K -- state --> O
-  K --> S[SAT and a model]
-  K --> U[UNSAT and an LRAT certificate]
-  U --> C[aizelin-check<br/>proved checker]
-```
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/how-it-works.en.dark.svg">
+  <img alt="How aizelin-sat works: an unverified OCaml oracle proposes, a kernel proved in Rocq checks each proposal, and returns SAT with a model or UNSAT with a certificate that aizelin-check can replay" src="docs/img/how-it-works.en.light.svg" width="640">
+</picture>
+</p>
 
 The oracle picks the decisions and the clauses to learn. The kernel re-checks each proposal: a wrong oracle can prevent an answer, not falsify one.
 
