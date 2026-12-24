@@ -3,14 +3,16 @@
    learnt : toute clause apprise proposée est faussée.
    mix    : un tiers des réponses, de toute nature, est faussé.
    empty  : deux réponses sur trois annoncent la clause vide.
+   delete : une réponse sur trois est un redémarrage qui demande d'oublier des identifiants quelconques
+            (clauses d'entrée, apprises, raisons, absentes).
    Sortie : [c lies], [c rejects], puis [s ...] et [v ...] ; mêmes codes que aizelin-sat. *)
 open Sat_core
 
 let usage () =
-  prerr_endline "usage : aizelin-liar learnt|mix|empty SEED FILE.cnf PROOF.lrat";
+  prerr_endline "usage : aizelin-liar learnt|mix|empty|delete SEED FILE.cnf PROOF.lrat";
   exit 1
 
-type mode = Learnt | Mix | Empty
+type mode = Learnt | Mix | Empty | Delete
 
 let lies = ref 0
 let rejects = ref 0
@@ -56,7 +58,7 @@ let liar mode seed f : Oracle.t oracle =
     | Mix, a ->
         incr lies;
         (match int 4, a with
-         | 0, _ -> Oracle.Restart
+         | 0, _ -> Oracle.Restart []
          | 1, _ -> Oracle.Conflict (id (), [ lit () ], [ id (); id () ], int 3)
          | 2, _ -> Oracle.Stop
          | _, Oracle.Unit (i, l) ->
@@ -70,7 +72,13 @@ let liar mode seed f : Oracle.t oracle =
               | 1 -> Oracle.Decide (nv + 7)
               | _ -> Oracle.Decide (- l))
          | _, Oracle.Conflict (i, c, hs, bj) -> bad_conflict i c hs bj
-         | _, (Oracle.Restart | Oracle.Stop) -> Oracle.Unit (id (), lit ()))
+         | _, (Oracle.Restart _ | Oracle.Stop) -> Oracle.Unit (id (), lit ()))
+    | Delete, a when int 3 <> 0 -> a
+    | Delete, _ ->
+        incr lies;
+        (* le plus souvent peu d'identifiants, au-delà de la formule : des apprises, donc parfois acceptés *)
+        let any () = if int 4 = 0 then id () else nc + 1 + int 40 in
+        Oracle.Restart (List.init (1 + int 3) (fun _ -> any ()))
     | Empty, a ->
         (match int 3 with
          | 0 -> a
@@ -111,7 +119,7 @@ let run mode seed cnf_path proof_path =
 let () =
   match Sys.argv with
   | [| _; mode; seed; cnf; proof |] ->
-      let mode = match mode with "learnt" -> Learnt | "mix" -> Mix | "empty" -> Empty | _ -> usage () in
+      let mode = match mode with "learnt" -> Learnt | "mix" -> Mix | "empty" -> Empty | "delete" -> Delete | _ -> usage () in
       let seed = match int_of_string_opt seed with Some s -> s | None -> usage () in
       Conv.guard "aizelin-liar" (fun () -> run mode seed cnf proof)
   | _ -> usage ()

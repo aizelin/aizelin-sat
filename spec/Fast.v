@@ -290,7 +290,7 @@ Inductive answer :=
   | AUnit (i : positive) (l : Z)
   | ADecide (l : Z)
   | AConflict (i : positive) (learnt : clause) (hints : list positive) (bj : nat)
-  | ARestart
+  | ARestart (del : list positive)   (* redémarrage, avec clauses apprises à oublier *)
   | AStop.
 
 Inductive event :=
@@ -328,8 +328,31 @@ Inductive fcfg (O : Type) := Running (s : fstate O) | Finished (r : result).
 Arguments Running {O}.
 Arguments Finished {O}.
 
+(** * Suppression de clauses *)
+
+Definition idset (ids : list positive) : M.t unit :=
+  fold_left (fun m i => M.add i tt m) ids (M.empty unit).
+
+(** Identifiants des clauses raisons de la trace. *)
+Definition reasons (tr : trail) : M.t unit :=
+  fold_left (fun m e => match e_rsn e with Some r => M.add r tt m | None => m end) tr (M.empty unit).
+
+(** Seules des clauses apprises (identifiant [>= n1]) qui ne sont la raison d'aucune affectation. *)
+Definition deletable (n1 : positive) (tr : trail) (ids : list positive) : bool :=
+  let rs := reasons tr in forallb (fun i => Pos.leb n1 i && negb (M.mem i rs)) ids.
+
+(** Oubli des clauses [ids], noté [Del] dans la preuve. *)
+Definition drop_clauses {O : Type} (s : fstate O) (ids : list positive) : fstate O :=
+  match ids with
+  | [] => s
+  | _ =>
+      let ds := idset ids in
+      FState (filter (fun ic => negb (M.mem (fst ic) ds)) (sK s)) (delete (skd s) ids) (delete (sd s) ids)
+        (snid s) (Del ids :: srp s) (str s) (sam s) (srst s) (so s)
+  end.
+
 Section Kernel.
-Context (O : Type) (orc : oracle O) (f : cnf) (vm : amap).
+Context (O : Type) (orc : oracle O) (f : cnf) (vm : amap) (n1 : positive).
 
 Definition emit (e : event) (o : O) : O := o_event O orc e o.
 
@@ -391,9 +414,11 @@ Definition try_answer (s : fstate O) (a : answer) : option (fcfg O) :=
           end
       | None => None
       end
-  | ARestart =>
+  | ARestart dl =>
       match srst s with
-      | S n => let (tr1, am1) := backjump_fast (str s) 0%nat (sam s) in Some (Running (jump s tr1 am1 0%nat n))
+      | S n =>
+          let (tr1, am1) := backjump_fast (str s) 0%nat (sam s) in
+          if deletable n1 tr1 dl then Some (Running (drop_clauses (jump s tr1 am1 0%nat n) dl)) else None
       | _ => None
       end
   | AStop => None
@@ -470,7 +495,7 @@ Definition solve_fast (O : Type) (orc : oracle O) (s0 : O) (f : cnf) (restarts :
             let o1 := fold_left (fun o ic => o_event O orc (ELearn (fst ic) (snd ic)) o) K0 s0 in
             let s := FState K0 (kd_of K0) d1 nid1 (rev_append steps []) [] (M.empty unit) restarts o1 in
             let vm := vars_map f in
-            match iter_until (next O orc f vm) (finished O) fuel (Running s) with
+            match iter_until (next O orc f vm nid1) (finished O) fuel (Running s) with
             | Finished r => r
             | Running _ => Unknown
             end
@@ -550,11 +575,70 @@ Proof.
   intros ->. cbn [app] in Hbj. lia.
 Qed.
 
+Lemma delete_find : forall ids (d : db) i c,
+  M.find i (delete d ids) = Some c -> M.find i d = Some c /\ ~ In i ids.
+Proof.
+  unfold delete. induction ids as [|j ids IH]; intros d i c H; [split; [exact H|intros []]|].
+  cbn [fold_left] in H. destruct (IH _ _ _ H) as [Hf Hn].
+  destruct (Pos.eq_dec i j) as [->|Hne]; [rewrite M.grs in Hf; discriminate|].
+  rewrite M.gro in Hf by exact Hne. split; [exact Hf|]. intros [E|E]; [congruence|contradiction].
+Qed.
+
+Lemma delete_keep : forall ids (d : db) i, ~ In i ids -> M.find i (delete d ids) = M.find i d.
+Proof.
+  unfold delete. induction ids as [|j ids IH]; intros d i H; [reflexivity|].
+  cbn [fold_left]. rewrite IH by (intro E; apply H; right; exact E).
+  apply M.gro. intros ->. apply H. left. reflexivity.
+Qed.
+
+Lemma mem_find : forall i (m : M.t unit), M.mem i m = match M.find i m with Some _ => true | None => false end.
+Proof. induction i; destruct m; cbn; auto. Qed.
+
+Lemma mem_add : forall (m : M.t unit) j k, M.mem k (M.add j tt m) = true <-> j = k \/ M.mem k m = true.
+Proof.
+  intros m j k. rewrite !mem_find. destruct (Pos.eq_dec k j) as [->|Hne].
+  - rewrite M.gss. split; auto.
+  - rewrite M.gso by exact Hne. split; [auto|intros [E|E]; [congruence|exact E]].
+Qed.
+
+Lemma idset_mem : forall ids i, M.mem i (idset ids) = true <-> In i ids.
+Proof.
+  intros ids i. unfold idset.
+  assert (G : forall l m, M.mem i (fold_left (fun m i => M.add i tt m) l m) = true <->
+                          In i l \/ M.mem i m = true).
+  { induction l as [|j l IH]; intros m; cbn [fold_left In]; [tauto|]. rewrite IH, mem_add. tauto. }
+  rewrite G, mem_find, M.gempty. split; [intros [H|H]; [exact H|discriminate]|auto].
+Qed.
+
+Lemma reasons_mem : forall tr e r, In e tr -> e_rsn e = Some r -> M.mem r (reasons tr) = true.
+Proof.
+  intros tr e r Hin He. unfold reasons.
+  set (g := fun (m : M.t unit) (e0 : entry) => match e_rsn e0 with Some r0 => M.add r0 tt m | None => m end).
+  assert (Hmono : forall l m, M.mem r m = true -> M.mem r (fold_left g l m) = true).
+  { induction l as [|x l IH]; intros m H; [exact H|]. cbn [fold_left]. apply IH. unfold g.
+    destruct (e_rsn x); [apply mem_add; right|]; exact H. }
+  generalize (M.empty unit). induction tr as [|x tr IH]; intros m; [destruct Hin|].
+  cbn [fold_left]. destruct Hin as [->|Hin]; [|exact (IH Hin _)].
+  apply Hmono. unfold g. rewrite He. apply mem_add. left. reflexivity.
+Qed.
+
+Lemma trail_ok_keep : forall K K' tr, trail_ok K tr ->
+  (forall e i c, In e tr -> e_rsn e = Some i -> In (i, c) K -> In (i, c) K') -> trail_ok K' tr.
+Proof.
+  intros K K'. induction tr as [|e t IH]; intros H Hk; [exact I|].
+  destruct H as [Ht [Hokb Hr]]. split; [|split; [exact Hokb|]].
+  - apply IH; [exact Ht|]. intros e' i c He'. exact (Hk e' i c (or_intror He')).
+  - intros i Hi. destruct (Hr i Hi) as [c [Hc Hred]]. exists c. split; [|exact Hred].
+    exact (Hk e i c (or_introl eq_refl) Hi Hc).
+Qed.
+
 Section Proofs.
 Context (O : Type) (orc : oracle O) (f : cnf) (R : nat).
+Context (n1 : positive).
 Context (Hnz : forallb nonzero_clause f = true).
 Context (K0 : indexed).
 Context (HK0 : forall v, (forall ic, In ic K0 -> sat_clause v (snd ic)) -> sat_cnf v f).
+Context (HK0n : forall i c, In (i, c) K0 -> (i < n1)%positive).
 
 Record FInv (s : fstate O) : Prop := mkFInv {
   fi_T : TInv (vars f) K0 (sK s) (sd s) (snid s) (str s) (top_lvl (str s));
@@ -634,11 +718,49 @@ Proof.
   apply (run_exec _ _ (sd s)); [exact Hex|]. cbn [run]. rewrite Hok. reflexivity.
 Qed.
 
-Lemma try_good : forall s a x, FInv s -> try_answer O orc (vars_map f) s a = Some x -> good (S (pot s)) x.
+(** La suppression garde l'invariant et le potentiel. *)
+Lemma drop_good : forall s ids, FInv s -> deletable n1 (str s) ids = true ->
+  FInv (drop_clauses s ids) /\ pot (drop_clauses s ids) = pot s.
+Proof.
+  intros s ids HI Hd. destruct ids as [|i0 r0] eqn:Ei; [split; [exact HI|reflexivity]|].
+  rewrite <- Ei in *.
+  assert (Edrop : drop_clauses s ids =
+    FState (filter (fun ic => negb (M.mem (fst ic) (idset ids))) (sK s)) (delete (skd s) ids)
+      (delete (sd s) ids) (snid s) (Del ids :: srp s) (str s) (sam s) (srst s) (so s))
+    by (rewrite Ei; reflexivity).
+  rewrite Edrop. split; [|reflexivity].
+  destruct HI as [HT Hkd Ham Hex Hr].
+  destruct HT as [[Hwf [Hinc [Hfr [Hok [Hlo Hle]]]]] [Ht [_ [HK [Hv Hincl]]]]].
+  unfold deletable in Hd. rewrite forallb_forall in Hd.
+  set (K' := filter (fun ic => negb (M.mem (fst ic) (idset ids))) (sK s)).
+  assert (HK' : forall i c, In (i, c) K' <-> In (i, c) (sK s) /\ ~ In i ids).
+  { intros i c. unfold K'. rewrite filter_In. cbn [fst]. rewrite negb_true_iff, <- not_true_iff_false, idset_mem.
+    reflexivity. }
+  constructor; cbn [sK skd sd snid srp str sam srst].
+  - split.
+    { refine (conj _ (conj _ (conj _ (conj _ (conj Hlo Hle))))).
+      - intros i c H. apply HK' in H. exact (Hwf i c (proj1 H)).
+      - intros i c H. apply HK' in H. destruct H as [H Hn]. rewrite delete_keep by exact Hn. exact (Hinc i c H).
+      - intros i c H. apply delete_find in H. exact (Hfr i c (proj1 H)).
+      - apply (trail_ok_keep (sK s)); [exact Hok|]. intros e i c He Hrs Hin. apply HK'. split; [exact Hin|].
+        intros Hi. apply Hd in Hi. apply andb_prop in Hi as [_ Hi].
+        rewrite (reasons_mem _ _ _ He Hrs) in Hi. discriminate. }
+    split; [exact Ht|]. split; [reflexivity|]. split.
+    + intros i c H. apply HK' in H. exact (HK i c (proj1 H)).
+    + split; [exact Hv|]. intros [i c] H. apply HK'. split; [exact (Hincl _ H)|].
+      intros Hi. apply Hd in Hi. apply andb_prop in Hi as [Hi _]. apply Pos.leb_le in Hi.
+      pose proof (HK0n i c H). lia.
+  - intros i c H. apply delete_find in H. destruct H as [H Hn]. apply HK'. split; [exact (Hkd i c H)|exact Hn].
+  - exact Ham.
+  - cbn [rev]. rewrite exec_app, Hex. reflexivity.
+  - exact Hr.
+Qed.
+
+Lemma try_good : forall s a x, FInv s -> try_answer O orc (vars_map f) n1 s a = Some x -> good (S (pot s)) x.
 Proof.
   intros s a x HI H. pose proof HI as [HT Hkd Ham Hex Hr].
   pose proof HT as [[Hwf [Hinc [Hfr [Hok [Hlo Hle]]]]] [Ht [_ [HK [Hv Hincl]]]]].
-  destruct a as [i l|l|i c hs bj| |]; cbn [try_answer] in H.
+  destruct a as [i l|l|i c hs bj|dl|]; cbn [try_answer] in H.
   - destruct (M.find i (skd s)) as [cc|] eqn:Ec; [|discriminate].
     rewrite (reduce_fast_eq _ _ cc Ham) in H.
     destruct (reduce (assign (str s)) cc) as [[|u [|u' r]]|] eqn:Er; try discriminate.
@@ -680,10 +802,14 @@ Proof.
       * cbn [rank e_rsn snd]. exact (jump_rank _ _ bj Ht Hlo (trail_length _ _ _ Hok Hv) Eb).
   - destruct (srst s) as [|n] eqn:En; [discriminate|].
     destruct (backjump_fast_spec (sK s) 0%nat (str s) (sam s) Hok Ham) as [am1 [Ebj Ham1]].
-    rewrite Ebj in H. injection H as <-. split.
-    + constructor; cbn [jump sK skd sd snid srp str sam srst];
-        [exact (TInv_jump _ _ _ _ _ _ _ 0%nat HT)|exact Hkd|exact Ham1|exact Hex|lia].
-    + unfold pot. cbn [jump str srst]. rewrite En.
+    rewrite Ebj in H.
+    destruct (deletable n1 (backjump (str s) 0%nat) dl) eqn:Ed; [|discriminate]. injection H as <-.
+    set (s0 := jump O orc s (backjump (str s) 0%nat) am1 0%nat n).
+    assert (HI0 : FInv s0).
+    { constructor; cbn [s0 jump sK skd sd snid srp str sam srst];
+        [exact (TInv_jump _ _ _ _ _ _ _ 0%nat HT)|exact Hkd|exact Ham1|exact Hex|lia]. }
+    destruct (drop_good s0 dl HI0 Ed) as [HI' Hp']. split; [exact HI'|]. rewrite Hp'.
+    unfold pot. cbn [s0 jump str srst]. rewrite En.
       pose proof (rank_max (length (vars f)) (str s) (trail_length _ _ _ Hok Hv)) as Hmax.
       replace (R - n)%nat with (S (R - S n))%nat by lia. cbn [Nat.mul].
       set (P := (2 ^ S (length (vars f)))%nat) in *. lia.
@@ -749,22 +875,22 @@ Proof.
 Qed.
 
 (** Un pas depuis un état correct : réponse correcte, ou état correct de potentiel strictement plus grand. *)
-Lemma step_good : forall s, FInv s -> good (S (pot s)) (step_fast O orc f (vars_map f) s).
+Lemma step_good : forall s, FInv s -> good (S (pot s)) (step_fast O orc f (vars_map f) n1 s).
 Proof.
   intros s HI. unfold step_fast. destruct (o_next O orc (so s)) as [a o].
   pose proof (FInv_o s o HI) as HI1. cbv zeta.
-  destruct (try_answer O orc (vars_map f) (set_o O s o) a) as [x|] eqn:E.
+  destruct (try_answer O orc (vars_map f) n1 (set_o O s o) a) as [x|] eqn:E.
   - exact (try_good _ a x HI1 E).
   - destruct a; first [exact (fallback_good _ HI1) | exact (fallback_good _ (FInv_o _ _ HI1))].
 Qed.
 
 Lemma run_good : forall n s, FInv s ->
-  good (pot s + n) (nsteps (next O orc f (vars_map f)) n (Running s)).
+  good (pot s + n) (nsteps (next O orc f (vars_map f) n1) n (Running s)).
 Proof.
   induction n as [|n IH]; intros s HI.
   - split; [exact HI|lia].
   - cbn [nsteps next]. pose proof (step_good s HI) as H.
-    destruct (step_fast O orc f (vars_map f) s) as [s'|r].
+    destruct (step_fast O orc f (vars_map f) n1 s) as [s'|r].
     + destruct H as [HI' Hp]. apply (good_le _ (pot s' + n)); [lia|exact (IH s' HI')].
     + rewrite nsteps_fix by reflexivity. exact H.
 Qed.
@@ -817,9 +943,11 @@ Proof.
   assert (HK0 : forall v, (forall ic, In ic K0 -> sat_clause v (snd ic)) -> sat_cnf v f).
   { intros v Hsat c Hc. destruct (index_of f 1%positive c Hc) as [j Hj].
     exact (proj1 (normalize_sat _ _ Hwfi K0 st n En v) Hsat (j, c) Hj). }
+  assert (HK0n : forall i c, In (i, c) K0 -> (i < n)%positive).
+  { intros i c Hin. exact (Hf i c (Hi i c Hin)). }
   assert (Hp0 : pot O f R s = 0%nat) by (unfold pot; cbn [s str srst rank]; rewrite Nat.sub_diag; reflexivity).
-  pose proof (run_good O orc f R Hnz K0 HK0 (Pos.to_nat fuel) s HI) as H.
-  destruct (nsteps (next O orc f (vars_map f)) (Pos.to_nat fuel) (Running s)) as [s'|r].
+  pose proof (run_good O orc f R n Hnz K0 HK0 HK0n (Pos.to_nat fuel) s HI) as H.
+  destruct (nsteps (next O orc f (vars_map f) n) (Pos.to_nat fuel) (Running s)) as [s'|r].
   - destruct H as [HI' Hp]. pose proof (pot_bound O f R K0 s' HI') as Hb.
     unfold cdcl_bound. replace (length (vars f) + 2)%nat with (S (S (length (vars f)))) by lia.
     rewrite (Nat.pow_succ_r' 2 (S (length (vars f)))).

@@ -1,13 +1,14 @@
 (* Moteur CDCL non fiable : deux littéraux surveillés, 1-UIP, VSIDS, phases, redémarrages de Luby.
    Le noyau vérifié recontrôle chaque réponse : seuls comptent la vitesse et le respect du protocole.
-   Pas de suppression de clauses.
+   Suppression (aux redémarrages) : la moitié des clauses apprises de plus grand LBD ; les clauses binaires,
+   de LBD <= 2 et les raisons du niveau 0 sont gardées. Le noyau refuse toute suppression d'une clause raison ou d'entrée.
    Littéral interne : 2*v (positif) ou 2*v+1 (négatif) ; [l lxor 1] est la négation, [l lsr 1] la variable. *)
 
 type answer =
   | Unit of int * int
   | Decide of int
   | Conflict of int * int list * int list * int
-  | Restart
+  | Restart of int list   (* identifiants de clauses apprises à oublier *)
   | Stop
 
 type event =
@@ -18,6 +19,8 @@ type event =
 
 let restart_unit = 100
 let var_decay = 0.95
+let reduce_first = 2000   (* clauses apprises présentes avant la première suppression *)
+let reduce_step = 300     (* relèvement du seuil après chaque suppression *)
 
 type t = {
   mutable nv : int;
@@ -59,6 +62,12 @@ type t = {
   mutable propagations : int;
   mutable restarts : int;
   mutable rejects : int;
+  (* suppression *)
+  mutable lbd : int array;          (* index -> niveaux distincts ; -1 : clause d'entrée ou supprimée *)
+  mutable started : bool;           (* faux pendant l'annonce des clauses d'entrée *)
+  mutable nlearnt : int;            (* clauses apprises présentes *)
+  mutable max_learnt : int;         (* seuil de la prochaine suppression *)
+  mutable deleted : int;
 }
 
 let of_dimacs d = if d > 0 then 2 * d else 1 - 2 * d
@@ -165,6 +174,7 @@ let create ~nvars =
     units = [||]; nunits = 0; ucur = 0; pending = [];
     var_inc = 1.0; since_restart = 0; limit = restart_unit;
     conflicts = 0; decisions = 0; propagations = 0; restarts = 0; rejects = 0;
+    lbd = [||]; started = false; nlearnt = 0; max_learnt = reduce_first; deleted = 0;
   } in
   ensure_var s nvars;
   s
@@ -206,6 +216,17 @@ let tautology s c =
     c;
   !t
 
+(* Niveaux de décision distincts ; le littéral à affecter garde son niveau d'avant le retour. *)
+let glue s c =
+  s.stamp <- s.stamp + 1;
+  let n = ref 0 in
+  Array.iter
+    (fun l ->
+       let lv = s.level.(l lsr 1) in
+       if s.mark.(lv) <> s.stamp then begin s.mark.(lv) <- s.stamp; incr n end)
+    c;
+  !n
+
 let add_clause s id lits =
   List.iter (fun d -> ensure_var s (abs d)) lits;
   let c = Array.map of_dimacs (Array.of_list lits) in
@@ -213,7 +234,12 @@ let add_clause s id lits =
   if ci >= Array.length s.cls then begin
     let n = 2 * ci + 64 in
     s.cls <- resize s.cls n [||];
-    s.cid <- resize s.cid n 0
+    s.cid <- resize s.cid n 0;
+    s.lbd <- resize s.lbd n (-1)
+  end;
+  if s.started then begin
+    s.lbd.(ci) <- glue s c;
+    s.nlearnt <- s.nlearnt + 1
   end;
   s.cls.(ci) <- c;
   s.cid.(ci) <- id;
@@ -418,13 +444,58 @@ let restart s =
     if (1 lsl !k) - 1 = i then 1 lsl (!k - 1) else luby (i - (1 lsl (!k - 1)) + 1) in
   s.restarts <- s.restarts + 1;
   s.since_restart <- 0;
-  s.limit <- restart_unit * luby (s.restarts + 1);
-  Restart
+  s.limit <- restart_unit * luby (s.restarts + 1)
+
+(* Au redémarrage, seules les raisons du niveau 0 restent affectées : elles sont gardées. Rend les identifiants
+   supprimés et les retire des listes de surveillance. *)
+let reduce_db s =
+  if s.nlearnt < s.max_learnt then []
+  else begin
+    let locked = Array.make s.ncls false in
+    for i = 0 to s.tlen - 1 do
+      let v = s.trail.(i) lsr 1 in
+      if s.level.(v) = 0 && s.reason.(v) >= 0 then locked.(s.reason.(v)) <- true
+    done;
+    let cand = ref [] in
+    for ci = s.ncls - 1 downto 0 do
+      if s.lbd.(ci) > 2 && Array.length s.cls.(ci) > 2 && not locked.(ci) then cand := ci :: !cand
+    done;
+    (* plus grand LBD d'abord, puis les plus anciennes *)
+    let cand = List.stable_sort (fun a b -> compare s.lbd.(b) s.lbd.(a)) !cand in
+    let rec drop k acc = function
+      | ci :: rest when k > 0 ->
+        let id = s.cid.(ci) in
+        Hashtbl.remove s.ids id;
+        s.cls.(ci) <- [||];
+        s.lbd.(ci) <- -1;
+        drop (k - 1) (id :: acc) rest
+      | _ -> acc in
+    let ids = drop (List.length cand / 2) [] cand in
+    let n = List.length ids in
+    s.nlearnt <- s.nlearnt - n;
+    s.deleted <- s.deleted + n;
+    s.max_learnt <- s.max_learnt + reduce_step;
+    for l = 0 to Array.length s.wlen - 1 do
+      let w = s.wdata.(l) and m = ref 0 in
+      for i = 0 to s.wlen.(l) - 1 do
+        let ci = w.(2 * i) in
+        if Array.length s.cls.(ci) > 0 then begin
+          w.(2 * !m) <- ci;
+          w.(2 * !m + 1) <- w.(2 * i + 1);
+          incr m
+        end
+      done;
+      s.wlen.(l) <- !m
+    done;
+    s.wpos <- 0;
+    s.pending <- List.filter (fun ci -> Array.length s.cls.(ci) > 0) s.pending;
+    ids
+  end
 
 let conflict s ci =
   let top = top_level s in
   let lvl = Array.fold_left (fun m l -> max m s.level.(l lsr 1)) 0 s.cls.(ci) in
-  if top > 0 && lvl = 0 then restart s  (* falsifiée au niveau 0 : on y redescend d'abord *)
+  if top > 0 && lvl = 0 then begin restart s; Restart [] end  (* falsifiée au niveau 0 : on y redescend d'abord *)
   else begin
     s.conflicts <- s.conflicts + 1;
     s.since_restart <- s.since_restart + 1;
@@ -502,6 +573,7 @@ let rec decide s =
   end
 
 let next s =
+  s.started <- true;
   let ci = check_units s in
   if ci >= 0 then begin
     let c = s.cls.(ci) in
@@ -516,12 +588,15 @@ let next s =
         let l = s.cls.(ci).(0) in
         if s.value.(l) = 0 then unit_answer s ci l else conflict s ci
       end
-      else if s.since_restart >= s.limit && top_level s > 0 then restart s
-      else decide s
+      else if s.since_restart >= s.limit && top_level s > 0 then begin
+        restart s;
+        Restart (reduce_db s)
+      end else decide s
 
 let stats s =
   [ "conflicts", s.conflicts;
     "decisions", s.decisions;
     "propagations", s.propagations;
     "restarts", s.restarts;
-    "rejects", s.rejects ]
+    "rejects", s.rejects;
+    "deleted", s.deleted ]

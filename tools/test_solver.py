@@ -147,8 +147,8 @@ def liars():
     instances += [(f"r14_{s}", gen_cnf.rand3(14, 4.3, s)) for s in range(30)]
     instances += [(f"r20_{s}", gen_cnf.rand3(20, 4.3, s)) for s in range(20)]
     instances += [(f"php{m}_{n}", gen_cnf.php(m, n)) for m, n in [(3, 2), (4, 3), (5, 4), (4, 4)]]
-    for mode in ("learnt", "mix", "empty"):
-        lies = refused = 0
+    for mode in ("learnt", "mix", "empty", "delete"):
+        lies = refused = dels = 0
         got = {"SAT": 0, "UNSAT": 0}
         for seed, (iname, (n, cls)) in enumerate(instances):
             name = f"menteur_{mode}_{iname}"
@@ -175,12 +175,16 @@ def liars():
                 result(name, f"réponse {answer}, attendu {expected}")
                 continue
             got[answer] += 1
+            if answer == "UNSAT":
+                dels += sum(" d " in l for l in open(proof))
             # la ligne v couvre les variables des clauses ; aizelin-liar ignore l'en-tête
             seen = max((abs(l) for c in cls for l in c), default=0)
             result(name, check_answer(answer, lines, cnf, proof, seen, cls))
         print(f"oracle menteur {mode} : {len(instances)} instances (SAT {got['SAT']}, UNSAT {got['UNSAT']}), "
-              f"mensonges {lies}, refus du noyau {refused}")
+              f"mensonges {lies}, refus du noyau {refused}, suppressions dans les certificats {dels}")
         result(f"menteur_{mode}_compteurs", None if lies > 0 and refused > 0 else "aucun mensonge refusé")
+        if mode == "delete":
+            result("menteur_delete_temoin", None if dels > 0 else "aucune suppression acceptée")
 
 
 def header():
@@ -293,6 +297,12 @@ def rejections():
     cut = os.path.join(INST, "neg_php_cut.lrat")
     write(cut, "\n".join(lines[:-1]) + "\n")
     expect_code("neg_php_cut", [CHECK, cnf, cut], (1,))
+    # suppression d'une clause utilisée ensuite : la même preuve, avec un « d » inséré avant le dernier pas
+    used = lines[-1].split()
+    bad = os.path.join(INST, "neg_php_del.lrat")
+    hint = used[used.index("0", 1) + 1]
+    write(bad, "\n".join(lines[:-1] + [f"{lines[-2].split()[0]} d {hint} 0", lines[-1]]) + "\n")
+    expect_code("neg_php_del", [CHECK, cnf, bad], (1,))
     junk = os.path.join(INST, "junk.cnf")
     write(junk, "p cnf 1 1\n1 x 0\n")
     expect_code("junk_solver", [SOLVER, junk, "--solver", SOLVER_KIND], (1,))
@@ -340,6 +350,20 @@ def big_and_satlib():
     write(cnf, gen_cnf.dimacs(n, [[1], [-1]] + [[i, i + 1] for i in range(1, n)]))
     small("big_unsat", [SOLVER, cnf, "--proof", proof, "--solver", SOLVER_KIND], 20)
     small("big_unsat_check", [CHECK, cnf, proof], 0)
+
+
+def reduction():
+    """Instance assez longue pour que le solveur supprime des clauses : certificat avec « d », accepté."""
+    n, cls = gen_cnf.php(9, 8)
+    cnf = os.path.join(INST, "del_php.cnf")
+    proof = os.path.join(INST, "del_php.lrat")
+    write(cnf, gen_cnf.dimacs(n, cls))
+    r = run(solver_cmd(cnf, proof))
+    stats = dict(l.split()[1:3] for l in r.stdout.splitlines() if l.startswith("c "))
+    result("del_php", None if r.returncode == 20 and int(stats["deleted"]) > 0 and stats["rejects"] == "0"
+           else f"code {r.returncode}, {stats}")
+    result("del_php_d", None if any(" d " in l for l in open(proof)) else "certificat sans « d »")
+    expect_code("del_php_check", [CHECK, cnf, proof], (0,))
 
 
 def main():
@@ -402,6 +426,7 @@ def main():
     big_and_satlib()
     if SOLVER_KIND == "fast":
         liars()
+        reduction()
 
     for line in failed[:20]:
         print("ECHEC", line)

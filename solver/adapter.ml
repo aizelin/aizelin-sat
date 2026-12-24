@@ -16,7 +16,7 @@ let answer_of = function
   | Oracle.Decide l -> ADecide (Conv.z_of_int l)
   | Oracle.Conflict (i, c, hs, bj) ->
       AConflict (Conv.pos_of_int i, map Conv.z_of_int c, map Conv.pos_of_int hs, bj)
-  | Oracle.Restart -> ARestart
+  | Oracle.Restart ids -> ARestart (map Conv.pos_of_int ids)
   | Oracle.Stop -> AStop
 
 (* Moteur à deux littéraux surveillés (option [--solver fast]) : l'état est modifié en place. *)

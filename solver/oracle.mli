@@ -12,7 +12,9 @@ type answer =
   | Conflict of int * int list * int list * int
       (** (clause falsifiée, clause apprise, indices LRAT, niveau de retour).
           Au niveau 0 la clause apprise est vide. *)
-  | Restart
+  | Restart of int list
+      (** Redémarrer et oublier ces clauses apprises ; refusé si l'une est d'entrée ou raison d'une affectation
+          du niveau 0. *)
   | Stop  (** Plus rien à proposer : toute variable présente dans une clause est affectée. *)
 
 type event =
@@ -29,4 +31,4 @@ val next : t -> answer
 val event : t -> event -> unit
 
 val stats : t -> (string * int) list
-(** [conflicts], [decisions], [propagations], [restarts], [rejects]. *)
+(** [conflicts], [decisions], [propagations], [restarts], [rejects], [deleted]. *)
