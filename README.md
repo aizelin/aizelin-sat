@@ -99,13 +99,13 @@ aizelin-check FILE.cnf FILE.lrat
 
 `aizelin-sat` exit codes: 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 error. The parsers being recursive, the binaries raise their own stack limit at startup (unlimited, else the hard limit; through `/bin/sh`).
 
-- `fast` (default): oracle with two watched literals, VSIDS, 1-UIP, Luby restarts.
+- `fast` (default): oracle with two watched literals, VSIDS, 1-UIP, Luby restarts, deletion of learned clauses at restarts (half of those with the highest LBD; binary, LBD <= 2 and reason clauses are kept). The kernel accepts a deletion only for learned clauses that are the reason of no assignment, and records it in the certificate.
 - `core`: the kernel without an oracle, each step scans the clauses.
 - `ref`: `solve_cdcl`, the CDCL written entirely in Rocq. It gives no answer within 1800 s on the 20,000-variable satisfiable formula of the tests, which is therefore skipped for it.
 
-The tests compare answers with brute force, have every UNSAT certificate re-checked by `aizelin-check` and evaluate every model. `aizelin-liar` (test only) runs the kernel against lying oracles: every learned clause falsified, answers of any kind falsified, two answers out of three claiming the empty clause; the answers must still match brute force and rejections must be counted.
+The tests compare answers with brute force, have every UNSAT certificate re-checked by `aizelin-check` and evaluate every model. `aizelin-liar` (test only) runs the kernel against lying oracles: every learned clause falsified, answers of any kind falsified, two answers out of three claiming the empty clause, restarts asking to delete arbitrary clauses; the answers must still match brute force and rejections must be counted.
 
-Tests inside Rocq (`vm_compute`): `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v`. The instances in `tests/` come from `python3 tools/gen_lrat.py`.
+Tests inside Rocq (`vm_compute`): `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v`, `TestDel.v` (clause deletion). The instances in `tests/` come from `python3 tools/gen_lrat.py`.
 
 ## Measurements
 
@@ -148,9 +148,11 @@ On the 18 instances run with all three solvers, `ref` times out on 4, `core` on 
 
 </details>
 
+The table of 25 instances above was measured without clause deletion.
+
 ## Limits
 
-- No clause deletion (`Del`): the database and the cost of each conflict keep growing, and the proof stays in memory until it is written.
+- Clauses are deleted only at restarts, by a simple LBD policy; the whole proof stays in memory until it is written.
 - **RUP** certificates only: no RAT, hence neither full DRAT nor RAT-based preprocessing.
 - No preprocessing or simplification.
 - `aizelin-check` needs the hints in order of use, the last one naming the falsified clause; a "unit" clause with a repeated literal is rejected.

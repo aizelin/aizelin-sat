@@ -99,13 +99,13 @@ aizelin-check FILE.cnf FILE.lrat
 
 Codes de `aizelin-sat` : 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 erreur. Les analyseurs étant récursifs, les binaires relèvent eux-mêmes leur limite de pile au lancement (illimitée, sinon la limite dure ; par `/bin/sh`).
 
-- `fast` (défaut) : oracle à deux littéraux surveillés, VSIDS, 1-UIP, redémarrages de Luby.
+- `fast` (défaut) : oracle à deux littéraux surveillés, VSIDS, 1-UIP, redémarrages de Luby, suppression de clauses apprises aux redémarrages (la moitié de celles de plus grand LBD ; les clauses binaires, de LBD <= 2 et les raisons sont gardées). Le noyau n'accepte une suppression que pour des clauses apprises qui ne sont la raison d'aucune affectation, et la note dans le certificat.
 - `core` : le noyau sans oracle, chaque pas balaie les clauses.
 - `ref` : `solve_cdcl`, le CDCL entièrement écrit en Rocq. Il ne répond pas en 1800 s sur la formule satisfiable à 20 000 variables des tests, qui lui est donc épargnée.
 
-Les tests comparent les réponses à une force brute, font revérifier chaque certificat UNSAT par `aizelin-check` et évaluent chaque modèle. `aizelin-liar` (test seulement) oppose au noyau des oracles menteurs : clauses apprises toutes faussées, réponses de toute nature faussées, deux réponses sur trois annonçant la clause vide ; les réponses doivent rester celles de la force brute et des refus doivent être comptés.
+Les tests comparent les réponses à une force brute, font revérifier chaque certificat UNSAT par `aizelin-check` et évaluent chaque modèle. `aizelin-liar` (test seulement) oppose au noyau des oracles menteurs : clauses apprises toutes faussées, réponses de toute nature faussées, deux réponses sur trois annonçant la clause vide, redémarrages demandant d'oublier des clauses quelconques ; les réponses doivent rester celles de la force brute et des refus doivent être comptés.
 
-Tests dans Rocq (`vm_compute`) : `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v`. Les instances de `tests/` viennent de `python3 tools/gen_lrat.py`.
+Tests dans Rocq (`vm_compute`) : `spec/TestLrat.v`, `TestSolve.v`, `TestCdcl.v`, `TestCdclRand.v`, `TestDel.v` (suppression de clauses). Les instances de `tests/` viennent de `python3 tools/gen_lrat.py`.
 
 ## Mesures
 
@@ -148,9 +148,11 @@ Sur les 18 instances lancées avec les trois solveurs, `ref` dépasse le délai 
 
 </details>
 
+Le tableau des 25 instances ci-dessus a été mesuré sans suppression de clauses.
+
 ## Limites
 
-- Pas de suppression de clauses (`Del`) : la base et le coût de chaque conflit croissent, et la preuve reste en mémoire jusqu'à son écriture.
+- Les clauses ne sont supprimées qu’aux redémarrages, par une politique LBD simple ; la preuve entière reste en mémoire jusqu’à son écriture.
 - Certificats **RUP** seulement : pas de RAT, donc ni DRAT complet ni prétraitement fondé sur RAT.
 - Pas de prétraitement ni de simplification.
 - `aizelin-check` demande les indices dans l'ordre d'utilisation, le dernier désignant la clause falsifiée ; une clause « unitaire » avec un littéral en double est refusée.
