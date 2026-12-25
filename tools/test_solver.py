@@ -3,6 +3,7 @@
 
 usage : test_solver.py [--solver fast|core|ref] [--small]
 Avec fast (défaut), tout refus du noyau opposé à l'oracle (compteur [rejects]) est un échec.
+La suppression de clauses est éteinte par défaut (aucune suppression attendue) ; [deletion] couvre --delete-clauses.
 --small : jeu réduit, pour core et ref.
 
 Réponses comparées à la force brute (n <= 20) ou à la réponse connue ; chaque modèle est évalué sur la formule ;
@@ -352,18 +353,47 @@ def big_and_satlib():
     small("big_unsat_check", [CHECK, cnf, proof], 0)
 
 
-def reduction():
-    """Instance assez longue pour que le solveur supprime des clauses : certificat avec « d », accepté."""
+def solve_stats(cnf, proof, options):
+    r = run(solver_cmd(cnf, proof) + options)
+    return r, dict(l.split()[1:3] for l in r.stdout.splitlines() if l.startswith("c "))
+
+
+def deletion():
+    """Instance assez longue pour supprimer des clauses. Par défaut : aucune suppression, certificat sans « d ».
+    Avec --delete-clauses : certificat avec « d », accepté."""
     n, cls = gen_cnf.php(9, 8)
     cnf = os.path.join(INST, "del_php.cnf")
-    proof = os.path.join(INST, "del_php.lrat")
     write(cnf, gen_cnf.dimacs(n, cls))
-    r = run(solver_cmd(cnf, proof))
-    stats = dict(l.split()[1:3] for l in r.stdout.splitlines() if l.startswith("c "))
-    result("del_php", None if r.returncode == 20 and int(stats["deleted"]) > 0 and stats["rejects"] == "0"
-           else f"code {r.returncode}, {stats}")
-    result("del_php_d", None if any(" d " in l for l in open(proof)) else "certificat sans « d »")
-    expect_code("del_php_check", [CHECK, cnf, proof], (0,))
+    for name, options, on in (("garde_php", [], False), ("del_php", ["--delete-clauses"], True)):
+        proof = os.path.join(INST, name + ".lrat")
+        if os.path.exists(proof):
+            os.remove(proof)
+        r, stats = solve_stats(cnf, proof, options)
+        ok = r.returncode == 20 and (int(stats["deleted"]) > 0) == on and stats["rejects"] == "0"
+        result(name, None if ok else f"code {r.returncode}, {stats}")
+        if not os.path.exists(proof):
+            result(name + "_d", "certificat absent")
+            continue
+        with open(proof) as f:
+            found = any(" d " in l for l in f)
+        result(name + "_d", None if found == on else f"suppressions dans le certificat : {found}")
+        expect_code(name + "_check", [CHECK, cnf, proof], (0,))
+    # réponses des deux sortes avec l'option, sur des formules à redémarrages
+    for n in (100, 150):
+        for seed in range(3):
+            name = f"del_rand3_{n}_{seed}"
+            nv, cls = gen_cnf.rand3(n, 4.26, seed)
+            cnf = os.path.join(INST, name + ".cnf")
+            proof = os.path.join(INST, name + ".lrat")
+            write(cnf, gen_cnf.dimacs(nv, cls))
+            if os.path.exists(proof):
+                os.remove(proof)
+            r, stats = solve_stats(cnf, proof, ["--delete-clauses"])
+            answer = {10: "SAT", 20: "UNSAT"}.get(r.returncode)
+            if answer is None or stats.get("rejects") != "0":
+                result(name, f"code {r.returncode}, {stats}")
+            else:
+                result(name, check_answer(answer, r.stdout.splitlines(), cnf, proof, nv, cls))
 
 
 def main():
@@ -426,7 +456,7 @@ def main():
     big_and_satlib()
     if SOLVER_KIND == "fast":
         liars()
-        reduction()
+        deletion()
 
     for line in failed[:20]:
         print("ECHEC", line)

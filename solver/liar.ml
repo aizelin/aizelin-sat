@@ -98,7 +98,7 @@ let run mode seed cnf_path proof_path =
     | Some f -> f
     | None -> prerr_endline "aizelin-liar : DIMACS illisible"; exit 1
   in
-  let o = Oracle.create ~nvars:(Report.max_var f) in
+  let o = Oracle.create ~deletion:false ~nvars:(Report.max_var f) in
   let result =
     solve_fast (liar mode seed f) o f Adapter.restarts (Adapter.fuel (Adapter.distinct_vars f))
   in

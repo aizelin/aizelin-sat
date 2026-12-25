@@ -1,6 +1,6 @@
 (* Moteur CDCL non fiable : deux littéraux surveillés, 1-UIP, VSIDS, phases, redémarrages de Luby.
    Le noyau vérifié recontrôle chaque réponse : seuls comptent la vitesse et le respect du protocole.
-   Suppression (aux redémarrages) : la moitié des clauses apprises de plus grand LBD ; les clauses binaires,
+   Suppression (aux redémarrages, seulement si [deletion] ; non par défaut) : la moitié des clauses apprises de plus grand LBD ; les clauses binaires,
    de LBD <= 2 et les raisons du niveau 0 sont gardées. Le noyau refuse toute suppression d'une clause raison ou d'entrée.
    Littéral interne : 2*v (positif) ou 2*v+1 (négatif) ; [l lxor 1] est la négation, [l lsr 1] la variable. *)
 
@@ -63,6 +63,7 @@ type t = {
   mutable restarts : int;
   mutable rejects : int;
   (* suppression *)
+  deletion : bool;                  (* faux : rien n'est retiré, [Restart []] *)
   mutable lbd : int array;          (* index -> niveaux distincts ; -1 : clause d'entrée ou supprimée *)
   mutable started : bool;           (* faux pendant l'annonce des clauses d'entrée *)
   mutable nlearnt : int;            (* clauses apprises présentes *)
@@ -164,7 +165,7 @@ let ensure_var s v =
     for w = old + 1 to v do heap_insert s w done
   end
 
-let create ~nvars =
+let create ~deletion ~nvars =
   let s = {
     nv = 0; value = [||]; wdata = [||]; wlen = [||];
     level = [||]; reason = [||]; tpos = [||]; phase = [||]; occurs = [||]; act = [||];
@@ -174,7 +175,7 @@ let create ~nvars =
     units = [||]; nunits = 0; ucur = 0; pending = [];
     var_inc = 1.0; since_restart = 0; limit = restart_unit;
     conflicts = 0; decisions = 0; propagations = 0; restarts = 0; rejects = 0;
-    lbd = [||]; started = false; nlearnt = 0; max_learnt = reduce_first; deleted = 0;
+    deletion; lbd = [||]; started = false; nlearnt = 0; max_learnt = reduce_first; deleted = 0;
   } in
   ensure_var s nvars;
   s
@@ -449,7 +450,7 @@ let restart s =
 (* Au redémarrage, seules les raisons du niveau 0 restent affectées : elles sont gardées. Rend les identifiants
    supprimés et les retire des listes de surveillance. *)
 let reduce_db s =
-  if s.nlearnt < s.max_learnt then []
+  if not s.deletion || s.nlearnt < s.max_learnt then []
   else begin
     let locked = Array.make s.ncls false in
     for i = 0 to s.tlen - 1 do

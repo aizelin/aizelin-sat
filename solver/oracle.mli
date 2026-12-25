@@ -24,8 +24,9 @@ type event =
       (** (identifiant, littéraux sans doublon) ; aussi pour chaque clause d'entrée au départ. *)
   | Reject  (** La dernière réponse a été refusée ; les événements du repli suivent. *)
 
-val create : nvars:int -> t
-(** Variables [1..nvars] ; une variable plus grande vue ensuite agrandit les tables. *)
+val create : deletion:bool -> nvars:int -> t
+(** Variables [1..nvars] ; une variable plus grande vue ensuite agrandit les tables.
+    [deletion] : oublier des clauses apprises aux redémarrages ; sinon [next] répond toujours [Restart []]. *)
 
 val next : t -> answer
 val event : t -> event -> unit

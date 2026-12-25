@@ -93,13 +93,13 @@ bash scripts/bench.sh          # mesures dans build/bench/
 ```
 
 ```
-aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]
+aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref] [--delete-clauses]
 aizelin-check FILE.cnf FILE.lrat
 ```
 
 Codes de `aizelin-sat` : 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 erreur. Les analyseurs étant récursifs, les binaires relèvent eux-mêmes leur limite de pile au lancement (illimitée, sinon la limite dure ; par `/bin/sh`).
 
-- `fast` (défaut) : oracle à deux littéraux surveillés, VSIDS, 1-UIP, redémarrages de Luby, suppression de clauses apprises aux redémarrages (la moitié de celles de plus grand LBD ; les clauses binaires, de LBD <= 2 et les raisons sont gardées). Le noyau n'accepte une suppression que pour des clauses apprises qui ne sont la raison d'aucune affectation, et la note dans le certificat.
+- `fast` (défaut) : oracle à deux littéraux surveillés, VSIDS, 1-UIP, redémarrages de Luby. Aucune clause n'est supprimée sans l'option `--delete-clauses` (sans effet avec `core` et `ref`) : avec elle, aux redémarrages, l'oracle demande d'oublier la moitié des clauses apprises de plus grand LBD (les clauses binaires, de LBD <= 2 et les raisons sont gardées). Le noyau refuse une liste qui nomme une clause d'entrée ou la raison d'une affectation en cours ; tout autre numéro est accepté et noté dans le certificat, même s'il ne désigne aucune clause (sans effet pour le vérificateur).
 - `core` : le noyau sans oracle, chaque pas balaie les clauses.
 - `ref` : `solve_cdcl`, le CDCL entièrement écrit en Rocq. Il ne répond pas en 1800 s sur la formule satisfiable à 20 000 variables des tests, qui lui est donc épargnée.
 
@@ -150,9 +150,33 @@ Sur les 18 instances lancées avec les trois solveurs, `ref` dépasse le délai 
 
 Le tableau des 25 instances ci-dessus a été mesuré sans suppression de clauses.
 
+### Suppression de clauses
+
+Secondes de temps CPU, médiane de 3 passes, solveur plus contrôle du certificat par `aizelin-check` pour UNSAT ; même machine, charge de 4 à 8 sur 10 fils. Mémoire plafonnée à 3,5 Go par exécution.
+
+| Instance | Réponse | Sans (défaut) | Avec `--delete-clauses` | Mémoire du contrôle (Mo) |
+|---|---|--:|--:|--:|
+| `php_8_7` | UNSAT | 0,94 | 0,91 | 40 → 40 |
+| `php_9_8` | UNSAT | 9,6 | 8,1 | 244 → 312 |
+| `r3_150_1` | UNSAT | 0,54 | 0,60 | 31 → 31 |
+| `r3_175_1` | UNSAT | 1,1 | 1,5 | 68 → 71 |
+| `r3_200_1` | UNSAT | 8,0 | 5,8 | 208 → 232 |
+| `r3_200_2` | UNSAT | 9,1 | 10,2 | 386 → 384 |
+| `r3_225_1` | UNSAT | 10,4 | 13,1 | 399 → 478 |
+| `r3_225_3` | UNSAT | 52 | 61 | 908 → 1 321 |
+| `r3_250_2` | UNSAT | 108 | 188 | 1 942 → 3 242 |
+| `php_10_9` | UNSAT | pas de réponse en 400 s (un essai) | 47, **non contrôlé** (plus de 3,5 Go) |  |
+| `r3_200_3` | SAT | 0,94 | 0,30 |  |
+| `r3_225_2` | SAT | 4,4 | 2,0 |  |
+| `r3_250_1` | SAT | 43 | 1,4 |  |
+| `sat_500_1` | SAT | 0,01 | 0,01 |  |
+| `sat_1000_1` | SAT | 0,03 | 0,03 |  |
+
+Avec la suppression, les réponses SAT ci-dessus qui prennent plus de 0,1 s arrivent plus vite. En UNSAT le résultat est partagé : plusieurs instances prennent plus de temps et ont un certificat plus gros, plus coûteux à contrôler en temps et en mémoire (`r3_250_2`). Une même exécution varie jusqu'à 1,8 fois d'une passe à l'autre (`r3_250_2` sans suppression : de 54 à 99 s dans le solveur) : un petit écart ne signifie rien. La suppression est donc désactivée par défaut.
+
 ## Limites
 
-- Les clauses ne sont supprimées qu’aux redémarrages, par une politique LBD simple ; la preuve entière reste en mémoire jusqu’à son écriture.
+- La suppression de clauses est désactivée par défaut, n’a lieu qu’aux redémarrages et suit une politique LBD simple ; la preuve entière reste en mémoire jusqu’à son écriture.
 - Certificats **RUP** seulement : pas de RAT, donc ni DRAT complet ni prétraitement fondé sur RAT.
 - Pas de prétraitement ni de simplification.
 - `aizelin-check` demande les indices dans l'ordre d'utilisation, le dernier désignant la clause falsifiée ; une clause « unitaire » avec un littéral en double est refusée.

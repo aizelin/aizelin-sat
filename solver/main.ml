@@ -1,6 +1,8 @@
-(* aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]
+(* aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref] [--delete-clauses]
    fast (défaut) : noyau vérifié [solve_fast] guidé par [Oracle] ; core : le même noyau avec un oracle muet ;
    ref : le CDCL de référence [solve_cdcl].
+   --delete-clauses : l'oracle de fast oublie des clauses apprises aux redémarrages (non par défaut ; sans effet
+   avec core et ref).
    Sortie DIMACS ([s ...], [v ... 0]), codes 10 (SAT), 20 (UNSAT), 0 (UNKNOWN), 1 (erreur).
    La lecture et la recherche sont le code extrait de Rocq ; ce fichier (affichage, écriture) n'est pas vérifié. *)
 open Sat_core
@@ -11,22 +13,22 @@ type kind = Fast | Core | Ref
 let max_nvars = 100_000_000
 
 let usage () =
-  prerr_endline "usage : aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]";
+  prerr_endline "usage : aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref] [--delete-clauses]";
   exit 1
 
 (* Le résultat et les compteurs de l'oracle. *)
-let solve kind f =
+let solve kind deletion f =
   match kind with
   (* Carburant [max_int] : jamais épuisé en pratique. *)
   | Ref -> (solve_cdcl f max_int, [])
   | Core ->
       (solve_fast Adapter.silent () f Adapter.restarts (Adapter.fuel (Adapter.distinct_vars f)), [])
   | Fast ->
-      let o = Oracle.create ~nvars:(Report.max_var f) in
+      let o = Oracle.create ~deletion ~nvars:(Report.max_var f) in
       let r = solve_fast Adapter.search o f Adapter.restarts (Adapter.fuel (Adapter.distinct_vars f)) in
       (r, Oracle.stats o)
 
-let run cnf_path proof_path kind stats =
+let run cnf_path proof_path kind deletion stats =
   let text = Conv.chars_of_string (Conv.read_file cnf_path) in
   let f =
     match parse_dimacs text with
@@ -45,7 +47,7 @@ let run cnf_path proof_path kind stats =
     Printf.eprintf "aizelin-sat : numéro de variable trop grand : %d (maximum %d)\n" nvars max_nvars;
     exit 1
   end;
-  let result, counters = solve kind f in
+  let result, counters = solve kind deletion f in
   if stats then List.iter (fun (k, n) -> Printf.printf "c %s %d\n" k n) counters;
   match result with
   | Unsat p ->
@@ -64,10 +66,12 @@ let run cnf_path proof_path kind stats =
 let () =
   Conv.grow_stack ();
   let file = ref None and proof = ref None and kind = ref Fast and stats = ref false in
+  let deletion = ref false in
   let rec args = function
     | [] -> ()
     | "--proof" :: out :: rest -> proof := Some out; args rest
     | "--stats" :: rest -> stats := true; args rest
+    | "--delete-clauses" :: rest -> deletion := true; args rest
     | "--solver" :: k :: rest ->
         kind := (match k with "fast" -> Fast | "core" -> Core | "ref" -> Ref | _ -> usage ());
         args rest
@@ -77,4 +81,4 @@ let () =
   args (List.tl (Array.to_list Sys.argv));
   match !file with
   | None -> usage ()
-  | Some file -> Conv.guard "aizelin-sat" (fun () -> run file !proof !kind !stats)
+  | Some file -> Conv.guard "aizelin-sat" (fun () -> run file !proof !kind !deletion !stats)

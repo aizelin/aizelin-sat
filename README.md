@@ -93,13 +93,13 @@ bash scripts/bench.sh          # measurements in build/bench/
 ```
 
 ```
-aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref]
+aizelin-sat FILE.cnf [--proof OUT.lrat] [--stats] [--solver fast|core|ref] [--delete-clauses]
 aizelin-check FILE.cnf FILE.lrat
 ```
 
 `aizelin-sat` exit codes: 10 SAT, 20 UNSAT, 0 UNKNOWN, 1 error. The parsers being recursive, the binaries raise their own stack limit at startup (unlimited, else the hard limit; through `/bin/sh`).
 
-- `fast` (default): oracle with two watched literals, VSIDS, 1-UIP, Luby restarts, deletion of learned clauses at restarts (half of those with the highest LBD; binary, LBD <= 2 and reason clauses are kept). The kernel accepts a deletion only for learned clauses that are the reason of no assignment, and records it in the certificate.
+- `fast` (default): oracle with two watched literals, VSIDS, 1-UIP, Luby restarts. No clause is deleted unless `--delete-clauses` is given (no effect with `core` and `ref`): at restarts, the oracle then asks to drop half of the learned clauses with the highest LBD (binary, LBD <= 2 and reason clauses are kept). The kernel refuses a list naming an input clause or the reason of a current assignment; any other number is accepted and written in the certificate, even one naming no clause (no effect for the checker).
 - `core`: the kernel without an oracle, each step scans the clauses.
 - `ref`: `solve_cdcl`, the CDCL written entirely in Rocq. It gives no answer within 1800 s on the 20,000-variable satisfiable formula of the tests, which is therefore skipped for it.
 
@@ -150,9 +150,33 @@ On the 18 instances run with all three solvers, `ref` times out on 4, `core` on 
 
 The table of 25 instances above was measured without clause deletion.
 
+### Clause deletion
+
+Median CPU seconds over 3 passes, solver plus certificate check by `aizelin-check` for UNSAT; same machine, load 4 to 8 on 10 threads. Each instance ran with a memory cap of 3.5 GB.
+
+| Instance | Answer | Off (default) | With `--delete-clauses` | Checker memory (MB) |
+|---|---|--:|--:|--:|
+| `php_8_7` | UNSAT | 0.94 | 0.91 | 40 → 40 |
+| `php_9_8` | UNSAT | 9.6 | 8.1 | 244 → 312 |
+| `r3_150_1` | UNSAT | 0.54 | 0.60 | 31 → 31 |
+| `r3_175_1` | UNSAT | 1.1 | 1.5 | 68 → 71 |
+| `r3_200_1` | UNSAT | 8.0 | 5.8 | 208 → 232 |
+| `r3_200_2` | UNSAT | 9.1 | 10.2 | 386 → 384 |
+| `r3_225_1` | UNSAT | 10.4 | 13.1 | 399 → 478 |
+| `r3_225_3` | UNSAT | 52 | 61 | 908 → 1,321 |
+| `r3_250_2` | UNSAT | 108 | 188 | 1,942 → 3,242 |
+| `php_10_9` | UNSAT | no answer in 400 s (one try) | 47, **not checked** (over 3.5 GB) |  |
+| `r3_200_3` | SAT | 0.94 | 0.30 |  |
+| `r3_225_2` | SAT | 4.4 | 2.0 |  |
+| `r3_250_1` | SAT | 43 | 1.4 |  |
+| `sat_500_1` | SAT | 0.01 | 0.01 |  |
+| `sat_1000_1` | SAT | 0.03 | 0.03 |  |
+
+With deletion, the SAT answers above that take more than 0.1 s come faster. UNSAT results are mixed: several take longer and have larger certificates, which cost more time and memory to check (`r3_250_2`). The same run varies by up to 1.8 times between passes (`r3_250_2` without deletion: 54 to 99 s in the solver), so small gaps mean nothing. Hence deletion is off by default.
+
 ## Limits
 
-- Clauses are deleted only at restarts, by a simple LBD policy; the whole proof stays in memory until it is written.
+- Clause deletion is off by default, happens only at restarts and follows a simple LBD policy; the whole proof stays in memory until it is written.
 - **RUP** certificates only: no RAT, hence neither full DRAT nor RAT-based preprocessing.
 - No preprocessing or simplification.
 - `aizelin-check` needs the hints in order of use, the last one naming the falsified clause; a "unit" clause with a repeated literal is rejected.
