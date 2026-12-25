@@ -151,6 +151,29 @@ Example trop_de_clauses : parse_dimacs "p cnf 1 1
 -1 0
 " = None.
 Proof. vm_compute. reflexivity. Qed.
+(** Le 0 final est exigé pour chaque clause, même la dernière ; une clause peut tenir sur plusieurs lignes. *)
+Example clause_non_terminee : parse_dimacs "p cnf 1 2
+1 0
+-1
+" = None.
+Proof. vm_compute. reflexivity. Qed.
+Example clause_non_terminee_satlib : parse_dimacs "p cnf 1 2
+1 0
+-1
+%
+0
+" = None.
+Proof. vm_compute. reflexivity. Qed.
+Example clause_sur_deux_lignes : parse_dimacs "p cnf 2 1
+1
+-2 0
+" = Some ((1 :: -2 :: nil) :: nil).
+Proof. vm_compute. reflexivity. Qed.
+(** Une variable au-delà de N est acceptée. *)
+Example variable_au_dela_de_n : parse_dimacs "p cnf 1 1
+1 5 0
+" = Some ((1 :: 5 :: nil) :: nil).
+Proof. vm_compute. reflexivity. Qed.
 Example deux_entetes : parse_dimacs "p cnf 1 2
 1 0
 p cnf 1 2
