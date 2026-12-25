@@ -172,7 +172,7 @@ Secondes de temps CPU, médiane de 3 passes, solveur plus contrôle du certifica
 | `sat_500_1` | SAT | 0,01 | 0,01 |  |
 | `sat_1000_1` | SAT | 0,03 | 0,03 |  |
 
-Avec la suppression, les réponses SAT ci-dessus qui prennent plus de 0,1 s arrivent plus vite. En UNSAT le résultat est partagé : plusieurs instances prennent plus de temps et ont un certificat plus gros, plus coûteux à contrôler en temps et en mémoire (`r3_250_2`). Une même exécution varie jusqu'à 1,8 fois d'une passe à l'autre (`r3_250_2` sans suppression : de 54 à 99 s dans le solveur) : un petit écart ne signifie rien. La suppression est donc désactivée par défaut.
+Avec la suppression, les réponses SAT ci-dessus qui prennent plus de 0,1 s arrivent plus vite. En UNSAT le résultat est partagé : plusieurs instances prennent plus de temps et ont un certificat plus gros, plus coûteux à contrôler en temps et en mémoire (`r3_250_2`). Une même exécution varie jusqu'à 6 fois d'une passe à l'autre (`r3_225_3` sans suppression : de 15 à 93 s dans le solveur) : les écarts plus petits en UNSAT ne prouvent rien. La suppression est donc désactivée par défaut.
 
 ## Limites
 

@@ -172,7 +172,7 @@ Median CPU seconds over 3 passes, solver plus certificate check by `aizelin-chec
 | `sat_500_1` | SAT | 0.01 | 0.01 |  |
 | `sat_1000_1` | SAT | 0.03 | 0.03 |  |
 
-With deletion, the SAT answers above that take more than 0.1 s come faster. UNSAT results are mixed: several take longer and have larger certificates, which cost more time and memory to check (`r3_250_2`). The same run varies by up to 1.8 times between passes (`r3_250_2` without deletion: 54 to 99 s in the solver), so small gaps mean nothing. Hence deletion is off by default.
+With deletion, the SAT answers above that take more than 0.1 s come faster. UNSAT results are mixed: several take longer and have larger certificates, which cost more time and memory to check (`r3_250_2`). The same run varies by up to 6 times between passes (`r3_225_3` without deletion: 15 to 93 s in the solver), so smaller UNSAT gaps prove nothing. Hence deletion is off by default.
 
 ## Limits
 
