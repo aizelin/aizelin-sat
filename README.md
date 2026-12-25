@@ -152,7 +152,7 @@ The table of 25 instances above was measured without clause deletion.
 
 ### Clause deletion
 
-Median CPU seconds over 3 passes, solver plus certificate check by `aizelin-check` for UNSAT; same machine, load 4 to 8 on 10 threads. Each instance ran with a memory cap of 3.5 GB.
+Median CPU seconds over 3 passes, solver plus certificate check by `aizelin-check` for UNSAT; same machine, load 4 to 8 on 10 threads. Each instance ran with a memory cap of 3.5 GB. The "Off" column was measured on the version just before deletion was added; without the option, the current version writes the same certificates.
 
 | Instance | Answer | Off (default) | With `--delete-clauses` | Checker memory (MB) |
 |---|---|--:|--:|--:|
@@ -172,7 +172,7 @@ Median CPU seconds over 3 passes, solver plus certificate check by `aizelin-chec
 | `sat_500_1` | SAT | 0.01 | 0.01 |  |
 | `sat_1000_1` | SAT | 0.03 | 0.03 |  |
 
-With deletion, the SAT answers above that take more than 0.1 s come faster. UNSAT results are mixed: several take longer and have larger certificates, which cost more time and memory to check (`r3_250_2`). The same run varies by up to 6 times between passes (`r3_225_3` without deletion: 15 to 93 s in the solver), so smaller UNSAT gaps prove nothing. Hence deletion is off by default.
+The same run varies by up to 6 times between passes, for SAT (`r3_225_2`) as for UNSAT (`r3_225_3` without deletion: 15 to 93 s in the solver), so a gap between medians proves little; what follows holds in each of the 3 passes. The three SAT answers above that take more than 0.1 s come faster with deletion (0.03 to 0.55 times the time without). Four UNSAT instances, `r3_175_1`, `r3_200_2`, `r3_225_3` and `r3_250_2`, take longer, certificate check included (1.02 to 3.14 times). The other UNSAT gaps change sign from one pass to another. Hence deletion is off by default.
 
 ## Limits
 

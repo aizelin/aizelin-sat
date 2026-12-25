@@ -152,7 +152,7 @@ Le tableau des 25 instances ci-dessus a été mesuré sans suppression de clause
 
 ### Suppression de clauses
 
-Secondes de temps CPU, médiane de 3 passes, solveur plus contrôle du certificat par `aizelin-check` pour UNSAT ; même machine, charge de 4 à 8 sur 10 fils. Mémoire plafonnée à 3,5 Go par exécution.
+Secondes de temps CPU, médiane de 3 passes, solveur plus contrôle du certificat par `aizelin-check` pour UNSAT ; même machine, charge de 4 à 8 sur 10 fils. Mémoire plafonnée à 3,5 Go par exécution. La colonne « Sans » a été mesurée sur la version juste avant l'ajout de la suppression ; sans l'option, la version actuelle écrit les mêmes certificats.
 
 | Instance | Réponse | Sans (défaut) | Avec `--delete-clauses` | Mémoire du contrôle (Mo) |
 |---|---|--:|--:|--:|
@@ -172,7 +172,7 @@ Secondes de temps CPU, médiane de 3 passes, solveur plus contrôle du certifica
 | `sat_500_1` | SAT | 0,01 | 0,01 |  |
 | `sat_1000_1` | SAT | 0,03 | 0,03 |  |
 
-Avec la suppression, les réponses SAT ci-dessus qui prennent plus de 0,1 s arrivent plus vite. En UNSAT le résultat est partagé : plusieurs instances prennent plus de temps et ont un certificat plus gros, plus coûteux à contrôler en temps et en mémoire (`r3_250_2`). Une même exécution varie jusqu'à 6 fois d'une passe à l'autre (`r3_225_3` sans suppression : de 15 à 93 s dans le solveur) : les écarts plus petits en UNSAT ne prouvent rien. La suppression est donc désactivée par défaut.
+Une même exécution varie jusqu'à 6 fois d'une passe à l'autre, en SAT (`r3_225_2`) comme en UNSAT (`r3_225_3` sans suppression : de 15 à 93 s dans le solveur) : un écart entre médianes prouve peu ; ce qui suit vaut à chacune des 3 passes. Les trois réponses SAT ci-dessus qui prennent plus de 0,1 s arrivent plus vite avec la suppression (0,03 à 0,55 fois le temps sans). Quatre instances UNSAT, `r3_175_1`, `r3_200_2`, `r3_225_3` et `r3_250_2`, prennent plus de temps, contrôle du certificat compris (1,02 à 3,14 fois). Les autres écarts en UNSAT changent de signe d'une passe à l’autre. La suppression est donc désactivée par défaut.
 
 ## Limites
 
