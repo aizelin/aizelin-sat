@@ -6,6 +6,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROCQ_BIN=${ROCQ_BIN:-$HOME/.opam/riscv-verified/bin}
 export PATH="$ROCQ_BIN:$PATH"
 cd "$root"
+python3 scripts/test-check.py && python3 scripts/check-rocq.py sources spec/*.v || { echo FAIL; exit 1; }
 mkdir -p build && : > build/log.txt
 rm -f spec/*.vo spec/*.vos spec/*.vok   # pas de .vo d'une compilation précédente
 rc=0
