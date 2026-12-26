@@ -3,10 +3,11 @@
 
   check-rocq.py sources F.v...            aucun Admitted, admit, give_up, axiome déclaré (Axiom, Parameter, Conjecture,
                                           Symbol, Primitive, Rewrite Rule, Declare Instance / Module / Morphism, ou
-                                          Variable, Hypothesis, Context hors d'une section), ni vérification désactivée ; ni commande qui charge ou défait des phrases (Load, Reset, Back,
-                                          BackTo, Undo), qui fausserait ce contrôle ;
+                                          Variable, Hypothesis, Context hors d'une section), ni vérification désactivée
+                                          (noyau, Definitional UIP, Declare ML Module, avertissements qui gardent les axiomes) ;
                                           les mots sont refusés où qu'ils soient dans la phrase, quel que soit le préfixe ;
-                                          commentaires et chaînes sont ignorés.
+                                          commentaires et chaînes sont ignorés.  Load, Reset, Back, BackTo, Undo et Restart
+                                          sont refusés en tête de commande : ils faussent le suivi des sections.
   check-rocq.py sortie F.v SORTIE [AXIOME...]
                                           SORTIE est la sortie standard de la compilation de F.v : autant de réponses que de
                                           commandes Print Assumptions dans F.v, et aucun axiome hors de la liste AXIOME.
@@ -21,10 +22,13 @@ AXIOM = re.compile(r"\b(?:Axioms?|Parameters?|Conjectures?|Symbols?|Primitive(?!
                    r"Declare\s+(?:Instance|(?:ML\s+)?Module|Morphism))\b")
 LOCAL = re.compile(r"\b(?:Variables?|Hypothes[ie]s|Context)\b")
 HOLE = re.compile(r"\b(?:Admitted|admit|give_up|bypass_check)\b")
-UNSAFE = re.compile(r"Unset\s+(?:Guard|Positivity|Universe)\s+Checking\b|Set\s+Type\s+In\s+Type\b|Set\s+Definitional\s+UIP\b|Admit\s+Obligations\b")
-
-# en tête de commande seulement : Load ou Back sont aussi des noms usuels (constructeurs, variables)
-REPLAY = re.compile(r"(?:Load|Reset|Back|BackTo|Undo)\b")
+UNSAFE = re.compile(r"Unset\s+(?:Guard|Positivity|Universe)\s+Checking\b|Set\s+Type\s+In\s+Type\b|Set\s+Definitional\s+UIP\b|"
+                    r"Admit\s+Obligations\b")
+REPLAY = re.compile(r"(?:Load|Reset|Back|BackTo|Undo|Restart)\b")   # rejouent ou annulent des phrases, ou lisent un autre fichier
+GENERALIZABLE = re.compile(r"\bGeneralizable\s+(?:(?:All|No)\s+)?Variables?\b")
+WARNINGS = re.compile(r"\bSet\s+Warnings\b|\bwarnings?\s*=")
+# avertissements (et catégories) dont la désactivation laisse passer un axiome
+MUTED = {"declaration-outside-section", "undo-batch-mode", "vernacular", "default", "all"}
 
 
 def strip(text):
@@ -55,15 +59,34 @@ def strip(text):
     return "".join(out)
 
 
+def muted(text):
+    """Avertissement gardé que désactive une des chaînes de la phrase d'origine, ou None."""
+    for string in re.findall(r'"([^"]*)"', text):
+        for item in "".join(string.split()).split(","):
+            if item.startswith("-") and item[1:] in MUTED:
+                return "avertissement désactivé " + item
+    return None
+
+
+def replay(raw):
+    """Commande de REPLAY en tête de la phrase ou après une accolade ouvrante, ou None."""
+    for part in raw.split("{"):
+        hit = REPLAY.match(part, ATTR.match(part).end())
+        if hit:
+            return hit[0]
+    return None
+
+
 def sentences(path):
-    """(ligne, phrase sans ses préfixes, phrase entière) de chaque phrase de F.v."""
+    """(ligne, phrase sans ses préfixes, phrase entière, phrase d'origine) de chaque phrase de F.v."""
     with open(path, encoding="utf-8", errors="replace") as h:
-        text = strip(h.read())
+        source = h.read()
+    text = strip(source)   # même longueur que source
     pos = 0
     for end in [m.start() for m in re.finditer(r"\.(?=\s|$)", text)] + [len(text)]:
         raw = text[pos:end]
         body = raw[ATTR.match(raw).end():]
-        yield text.count("\n", 0, end - len(body)) + 1, body, raw
+        yield text.count("\n", 0, end - len(body)) + 1, body, raw, source[pos:end]
         pos = end + 1
 
 
@@ -71,7 +94,7 @@ def sources(paths):
     errors = []
     for path in paths:
         blocks = []
-        for line, s, raw in sentences(path):
+        for line, s, raw, original in sentences(path):
             prefix = raw[:len(raw) - len(s)]
             opening = re.match(r"(Section|Module(?:\s+Type)?)\s+(?:(?:Import|Export)\s+)?[\w']+", s)
             # fermeture reconnue partout, ouverture seulement en tête et hors Fail/Succeed : dans le doute, hors section
@@ -80,14 +103,17 @@ def sources(paths):
                     blocks.pop()
             elif opening and not re.search(r"\b(?:Fail|Succeed)\b", prefix) and (opening[1] == "Section" or ":=" not in s):
                 blocks.append(opening[1])
-            hit = AXIOM.search(raw) or HOLE.search(raw) or UNSAFE.search(raw) or REPLAY.match(s) or ("Section" not in blocks and LOCAL.search(raw))
-            if hit:
-                errors.append(f"{path}:{line} : {' '.join(hit[0].split())}")
+            hit = AXIOM.search(raw) or HOLE.search(raw) or UNSAFE.search(raw)
+            if not hit and "Section" not in blocks:
+                hit = LOCAL.search(GENERALIZABLE.sub(" ", raw))
+            found = hit[0] if hit else replay(raw) or (WARNINGS.search(raw) and muted(original))
+            if found:
+                errors.append(f"{path}:{line} : {' '.join(found.split())}")
     return errors
 
 
 def output(path, log, allowed):
-    want = sum(bool(re.match(r"Print\s+Assumptions\b", s)) for _, s, _ in sentences(path))
+    want = sum(bool(re.match(r"Print\s+Assumptions\b", s)) for _, s, _, _ in sentences(path))
     got, listing, errors = 0, False, []
     for line in open(log, encoding="utf-8", errors="replace").read().split("\n"):
         if line.startswith(("Closed under the global context", "Axioms:")):

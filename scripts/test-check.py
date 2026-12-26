@@ -37,6 +37,12 @@ REFUSES = [
     "Load \"autre\".", "Load Verbose autre.", WARN + "Load \"autre\".",
     WARN + "Section S. Reset S. Context (x : False).", WARN + "Section S. Back 1. Context (x : False).",
     WARN + "Section S. BackTo 1. Context (x : False).", WARN + "Section S. Undo. Context (x : False).",
+    "Set Type In Type.", "Local Set Definitional UIP.", "Declare ML Module \"rocq-runtime.plugins.extraction\".",
+    "Load \"F\".", "Load F.", "Load Verbose \"F\".", "Section S. Load \"F\". Variable x : False.",
+    "Section S. Reset S. Variable x : False.", "Time Reset S.", "Reset Initial.", "Back 1.", "BackTo 1.", "Undo.",
+    "Restart.", "Proof. { Undo. }", "Proof. - Restart.", "Set Warnings \"-declaration-outside-section\".",
+    "Set Warnings \"-undo-batch-mode\".", "Set Warnings \"-all\".", "Local Set Warnings \"-default\".",
+    "Set Warnings \"+default, -vernacular\".", "#[warnings=\"-declaration-outside-section\"] Definition x := 0.",
 ]
 
 ACCEPTES = [
@@ -48,6 +54,9 @@ ACCEPTES = [
     "#[local] Existing Instance foo.", "Declare Scope s.", "Set Primitive Projections.",
     "Section WithParameters. End WithParameters.",
     "Inductive op := Load | Back | Undo.", "Definition f (x : op) := match x with Load => 0 | _ => 1 end.",
+    "Generalizable Variables A B.", "Generalizable All Variables.", "Generalizable No Variables.",
+    "Set Warnings \"-notation-overridden,+vernacular\".", "Unset Definitional UIP.",
+    "Inductive op := Load | Reset | Undo.", "Section S. Fail End T. Context (x : nat). End S.",
 ]
 
 
