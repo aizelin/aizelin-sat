@@ -189,7 +189,7 @@ A wrong answer, a certificate accepted by mistake, or a sentence stronger than t
 
 ## Related projects
 
-Part of [Aizelin](https://github.com/aizelin/aizelin), a formally verified RISC-V computer, but independent of it: Rocq standard library only.
+Part of [Aizelin](https://github.com/aizelin/aizelin), a RISC-V computer with formal proofs (scope and open gaps in its README), but independent of it: Rocq standard library only.
 
 ## License
 

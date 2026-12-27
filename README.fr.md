@@ -189,7 +189,7 @@ Une réponse fausse, un certificat accepté à tort, une phrase plus forte que l
 
 ## Projets liés
 
-Fait partie d'[Aizelin](https://github.com/aizelin/aizelin), un ordinateur RISC-V formellement vérifié, mais n'en dépend pas : bibliothèque standard de Rocq seule.
+Fait partie d'[Aizelin](https://github.com/aizelin/aizelin), un ordinateur RISC-V avec des preuves formelles (portée et écarts ouverts dans son README), mais n'en dépend pas : bibliothèque standard de Rocq seule.
 
 ## Licence
 
